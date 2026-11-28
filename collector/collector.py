@@ -412,6 +412,8 @@ def video_row(item: dict, now_iso: str) -> dict:
         "title": sn.get("title") or item["id"],
         "published_at": sn.get("publishedAt"),
         "category_id": sn.get("categoryId"),
+        "audio_language": sn.get("defaultAudioLanguage"),
+        "default_language": sn.get("defaultLanguage"),
         "duration_s": parse_duration(cd.get("duration")),
         "thumbnail_url": best_thumb(sn.get("thumbnails", {}), "medium", "high", "default"),
         "view_count": to_int(st.get("viewCount")),

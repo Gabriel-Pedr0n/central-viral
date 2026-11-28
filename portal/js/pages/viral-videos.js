@@ -1,7 +1,7 @@
 // Vídeos Virais: outliers = views ÷ mediana do canal (view video_outliers).
 import { supabase } from "../supabase.js";
 import { h, fill, fmtCompact, fmtInt, fmtClock, fmtMultiplier, multTier, timeAgo } from "../dom.js";
-import { LANGS, CATEGORY_LABELS, categoryLabel, categoryOptions, flagImg } from "../labels.js";
+import { CATEGORY_LABELS, categoryLabel, categoryOptions, languageOptions, flagImg } from "../labels.js";
 
 const PAGE_SIZE = 24;
 const STORE_KEY = "cv.viralVideos.filters";
@@ -11,7 +11,7 @@ const DEFAULTS = {
 };
 
 const SELECTS = [
-  { key: "lang", label: "Idioma", options: () => [["", "Todos"], ...Object.entries(LANGS).map(([k, v]) => [k, v.label])] },
+  { key: "lang", label: "Idioma", options: () => [["", "Todos"], ...langOpts] },
   { key: "category", label: "Categoria", options: () => [["", "Todas"], ...catOptions] },
   { key: "published", label: "Publicado", options: () => [
     ["", "Qualquer data"], ["7", "Últimos 7 dias"], ["30", "Últimos 30 dias"], ["90", "Últimos 90 dias"]] },
@@ -27,6 +27,7 @@ let els = {};
 let offset = 0;
 let reqSeq = 0;
 let catOptions = categoryOptions();
+let langOpts = languageOptions();
 
 function loadState() {
   try {
@@ -77,13 +78,17 @@ async function load({ append = false } = {}) {
   els.more.hidden = offset >= (count ?? 0);
 }
 
-async function loadCategories() {
-  const { data } = await supabase.from("niche_finder_summary").select("categories").maybeSingle();
+/** Preenche Categoria e Idioma com o que existe no catálogo. */
+async function loadFilterOptions() {
+  const { data } = await supabase.from("niche_finder_summary").select("categories,languages").maybeSingle();
   catOptions = categoryOptions(data?.categories || []);
-  const sel = els.selects?.category;
-  if (!sel) return;
-  fill(sel, SELECTS[1].options().map(([v, l]) => h("option", { value: v }, l)));
-  sel.value = state.category;
+  langOpts = languageOptions(data?.languages || []);
+  for (const sel of SELECTS.filter((x) => x.key === "category" || x.key === "lang")) {
+    const el = els.selects?.[sel.key];
+    if (!el) continue;
+    fill(el, sel.options().map(([v, l]) => h("option", { value: v }, l)));
+    el.value = state[sel.key];
+  }
 }
 
 // ---------- card ----------
@@ -190,6 +195,6 @@ export function renderViralVideos(main) {
   els.more.addEventListener("click", () => load({ append: true }));
   renderControls();
   fill(main, els.intro, els.controls, els.count, els.grid, els.more);
-  loadCategories();
+  loadFilterOptions();
   load();
 }

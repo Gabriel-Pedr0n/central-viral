@@ -33,6 +33,15 @@ Para preencher vídeos antigos que ainda estão sem categoria (1 unidade a cada 
 .\.venv\Scripts\python collector.py --backfill-categories
 ```
 
+## Idioma
+O `videos.list` grava `audio_language` (`defaultAudioLanguage`) e `default_language` dos vídeos. Isso não custa nada a mais.
+O idioma do canal fica na view `channel_languages`. A prioridade é:
+1. o idioma mais frequente entre os vídeos (o áudio vem antes do idioma do título);
+2. o `defaultLanguage` do canal;
+3. o idioma da busca.
+
+A coluna `lang_source` (`videos` / `canal` / `busca`) diz de onde o idioma veio.
+
 ## Rodar localmente
 1. Preencha `collector/.env` (modelo em `.env.example`).
 2. Rode:

@@ -4,7 +4,7 @@ import {
   h, s, fill, fmtCompact, fmtInt, fmtPct, fmtDateTime, timeAgo, fmtSpan, fmtDuration,
 } from "../dom.js";
 import {
-  LANGS, CATEGORY_LABELS, categoryLabel, themeLabel, categoryOptions as buildCategoryOptions, flagImg,
+  CATEGORY_LABELS, categoryLabel, themeLabel, categoryOptions as buildCategoryOptions, languageOptions, flagImg,
 } from "../labels.js";
 
 const PAGE_SIZE = 24;
@@ -16,7 +16,7 @@ const STATUS_CLASS = {
 // [valor, rótulo]; faixas "min-max" (max vazio = sem teto)
 const SELECTS = [
   { key: "category", label: "Categoria", options: () => [["", "Todas"], ...categoryOptions] },
-  { key: "lang", label: "Idioma", options: () => [["", "Todos"], ...Object.entries(LANGS).map(([k, v]) => [k, v.label])] },
+  { key: "lang", label: "Idioma", options: () => [["", "Todos"], ...langOptions] },
   { key: "subs", label: "Inscritos", col: "subscriber_count", options: () => [
     ["", "Todos"], ["0-1000", "Até 1 mil"], ["1000-10000", "1 mil – 10 mil"],
     ["10000-100000", "10 mil – 100 mil"], ["100000-1000000", "100 mil – 1 mi"], ["1000000-", "1 mi+"]] },
@@ -42,6 +42,7 @@ const DEFAULTS = {
 };
 
 let categoryOptions = buildCategoryOptions();
+let langOptions = languageOptions();
 let state = { ...DEFAULTS };
 let ctx = null;
 let onlyChannel = null; // "Ver canal" vindo de Vídeos Virais (#/niche-finder?canal=UC...)
@@ -141,11 +142,14 @@ async function loadSummary() {
     h("span", { class: "text-ok" }, `+${fmtInt(sum.new_this_week)} novos esta semana`), " · ",
     `Números atualizados em ${fmtDateTime(sum.updated_at)}`);
   categoryOptions = buildCategoryOptions(sum.categories || []);
+  langOptions = languageOptions(sum.languages || []);
   if (onlyChannel) return; // sem pílulas/selects nesse modo
   els.novosCount.textContent = fmtInt(sum.new_this_week);
-  const catSelect = els.selects.category;
-  fill(catSelect, SELECTS[0].options().map(([v, l]) => h("option", { value: v }, l)));
-  catSelect.value = state.category;
+  for (const sel of SELECTS.filter((x) => x.key === "category" || x.key === "lang")) {
+    const el = els.selects[sel.key];
+    fill(el, sel.options().map(([v, l]) => h("option", { value: v }, l)));
+    el.value = state[sel.key];
+  }
 }
 
 // ---------- card ----------
