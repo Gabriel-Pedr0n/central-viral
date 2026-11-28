@@ -3,8 +3,9 @@
 // - O portal manda só parâmetros; os dados (outliers/canais) são lidos aqui com o JWT do usuário (RLS vale).
 // - Cache em ai_results (mesma pergunta não paga de novo) e registro de custo em ai_usage.
 // - Trava de gasto: settings ai.monthly_budget_usd (padrão US$ 3) e ai.daily_calls (padrão 30).
-import Anthropic from "npm:@anthropic-ai/sdk";
-import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+// Versões fixas: atualize de propósito (e teste) em vez de pegar a última a cada deploy.
+import Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.119.2";
 
 const MODEL = "claude-sonnet-5-5";
 const PROMPT_VERSION = "v1";
