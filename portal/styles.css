@@ -325,6 +325,79 @@ a.vv-title:hover { color: var(--gold); }
 .si-note:focus, .si-status:focus { outline: none; border-color: var(--gold); }
 .si-remove.armed { color: var(--bad); border-color: var(--bad); }
 
+.si-source { font-size: 11px; }
+.si-note { white-space: pre-wrap; }
+
+/* ---------- IA (Caçar Tema / Dobra de Nicho) ---------- */
+.ai-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 4px 0 10px; }
+.ai-run { padding: 10px 22px; }
+.ai-status { min-height: 1.4em; margin-bottom: 8px; }
+.ai-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; font-size: 13px; }
+.ai-again { font-size: 13px; }
+.ai-summary { margin-bottom: 18px; }
+.ai-summary p { margin: 0; line-height: 1.6; }
+.ai-group { margin-bottom: 26px; }
+.ai-group-title { font-size: 18px; color: var(--gold); margin: 26px 0 12px; }
+.ai-card {
+  background: var(--panel); border: 1px solid var(--card-border); border-radius: var(--radius);
+  padding: 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
+}
+.ai-card-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ai-rank { font-family: var(--serif); color: var(--gold); font-weight: 700; font-size: 18px; }
+.ai-title { font-family: var(--sans); font-size: 15.5px; font-weight: 700; line-height: 1.35; margin: 0; letter-spacing: 0; }
+.ai-hook {
+  margin: 0; padding: 8px 10px; border-left: 3px solid var(--gold); background: var(--bg-2);
+  border-radius: 0 8px 8px 0; font-size: 13.5px; font-style: italic;
+}
+.ai-text { margin: 0; font-size: 13.5px; line-height: 1.5; }
+.ai-list { margin: 0; padding-left: 18px; font-size: 13.5px; line-height: 1.5; }
+.ai-scores { display: flex; gap: 16px; flex-wrap: wrap; }
+.ai-why { font-size: 12.5px; color: var(--muted); }
+.ai-why summary { cursor: pointer; color: var(--text); }
+.ai-why p { margin: 6px 0 0; }
+.ai-card .vv-actions { margin-top: auto; }
+.ai-save.saved { background: transparent; color: var(--ok); border: 1px solid rgba(95,191,127,0.5); }
+.dots { display: inline-flex; gap: 3px; vertical-align: middle; }
+.dots span { width: 9px; height: 9px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line); }
+.dots span.on { background: var(--gold); border-color: var(--gold); }
+.trigger { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px; border: 1px solid currentColor; }
+.tr-curiosity_gap { color: #8fb8ff; }
+.tr-e_se { color: #c79bff; }
+.tr-situacao_extrema { color: #e8833a; }
+.tr-contraintuitivo { color: #5fbf7f; }
+.picker-channel select { min-width: 260px; }
+
+/* ---------- Calculadora ---------- */
+.calc-warning {
+  border: 1px solid rgba(232,131,58,0.5); background: rgba(232,131,58,0.08); border-radius: 10px;
+  padding: 12px 14px; font-size: 13.5px; line-height: 1.5; margin-bottom: 16px;
+}
+.calc-filters { margin-bottom: 14px; }
+.calc-detail { margin-bottom: 8px; }
+.calc-detail p { margin: 2px 0; }
+.calc-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; text-align: center; margin: 6px 0 10px; }
+.calc-sim { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.calc-sim .card-label { width: 100%; }
+.calc-sim input, .rpm-input, .settings-card input {
+  background: var(--bg-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+  padding: 7px 10px; font: 13px var(--sans); width: 130px;
+}
+.calc-result { font-size: 15px; padding-bottom: 6px; }
+.calc-table-wrap { overflow-x: auto; }
+.calc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.calc-table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.06em; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.calc-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.calc-table tbody tr { cursor: pointer; }
+.calc-table tbody tr:hover, .calc-table tbody tr.sel { background: var(--gold-dim); }
+.rpm-table tbody tr { cursor: default; }
+.rpm-table .rpm-input { width: 90px; }
+.rpm-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.rpm-add select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font: 13px var(--sans); }
+.settings-card { max-width: 760px; margin-bottom: 16px; }
+.settings-card .nf-filters { align-items: flex-end; }
+
+@media (max-width: 700px) { .calc-stats { grid-template-columns: repeat(2, 1fr); } }
+
 @media (max-width: 1280px) { .nf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 700px) {
   .nf-grid { grid-template-columns: 1fr; }

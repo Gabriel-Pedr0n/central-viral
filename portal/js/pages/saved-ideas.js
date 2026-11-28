@@ -10,6 +10,7 @@ const STATUSES = [
   ["descartada", "Descartada"],
 ];
 const STATUS_LABEL = Object.fromEntries(STATUSES);
+const SOURCE_LABEL = { outliers: "Vídeo viral", cacar_tema: "Caçar Tema (IA)", dobra_nicho: "Dobra de Nicho (IA)" };
 const STORE_KEY = "cv.savedIdeas.status";
 
 let ideas = [];
@@ -134,18 +135,21 @@ function card(idea) {
   idea.multiplier != null && h("span", { class: `vv-mult ${multTier(Number(idea.multiplier))}` }, fmtMultiplier(Number(idea.multiplier))),
   idea.duration_s != null && h("span", { class: "vv-dur" }, fmtClock(idea.duration_s)));
 
+  const fromVideo = idea.video_id || idea.thumbnail_url;
   return h("article", { class: "vv-card si-card" },
-    thumb,
+    fromVideo && thumb,
     h("div", { class: "vv-body" },
+      h("span", { class: "pill si-source" }, SOURCE_LABEL[idea.source] || idea.source),
       videoUrl
         ? h("a", { class: "vv-title", href: videoUrl, target: "_blank", rel: "noopener noreferrer" }, idea.title)
         : h("div", { class: "vv-title" }, idea.title),
-      h("div", { class: "vv-channel" },
-        h("span", { class: "vv-channel-name" }, idea.channel_title || "Canal desconhecido"), " ", flagImg(idea.lang, "vv-flag")),
-      h("div", { class: "vv-views" },
+      idea.channel_title && h("div", { class: "vv-channel" },
+        h("span", { class: "vv-channel-name" }, idea.channel_title), " ", flagImg(idea.lang, "vv-flag")),
+      idea.view_count != null && h("div", { class: "vv-views" },
         h("strong", {}, `${fmtCompact(idea.view_count)} views`),
         idea.channel_median_views != null && h("span", { class: "muted" }, ` · canal costumava ${fmtCompact(idea.channel_median_views)}`)),
-      h("div", { class: "vv-meta muted" }, `Salva ${timeAgo(idea.created_at)} · números do dia em que foi salva`),
+      h("div", { class: "vv-meta muted" },
+        `Salva ${timeAgo(idea.created_at)}`, fromVideo ? " · números do dia em que foi salva" : ""),
       h("div", { class: "si-row" }, status, saving),
       note,
       h("div", { class: "vv-actions" },

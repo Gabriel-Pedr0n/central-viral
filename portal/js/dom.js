@@ -86,6 +86,20 @@ export function fmtMultiplier(m) {
   return `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: m >= 100 ? 0 : 1 }).format(m)}x`;
 }
 
+/** 0.0213 → "US$ 0,0213"; 1.5 → "US$ 1,50" */
+export function fmtUsd(n) {
+  if (n == null) return "—";
+  const digits = n > 0 && n < 0.1 ? 4 : 2;
+  return `US$ ${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n)}`;
+}
+
+/** Link do YouTube para um id de vídeo (11 caracteres) ou canal (UC…). */
+export function ytLink(id) {
+  if (/^UC[A-Za-z0-9_-]{22}$/.test(id)) return `https://www.youtube.com/channel/${id}`;
+  if (/^[A-Za-z0-9_-]{11}$/.test(id)) return `https://www.youtube.com/watch?v=${id}`;
+  return null;
+}
+
 /** Classe de cor do selo do multiplicador. */
 export function multTier(m) {
   if (m >= 100) return "m-100";

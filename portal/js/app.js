@@ -2,16 +2,24 @@ import { supabase } from "./supabase.js";
 import { NAV, findSection } from "./sections.js";
 import { startEngineWatch, onEngineChange, recheckEngine } from "./engine.js";
 import { CONFIG } from "../config.js";
-import { h, fill, $ } from "./dom.js";
+import { h, fill, $, fmtUsd } from "./dom.js";
 import { renderNicheFinder } from "./pages/niche-finder.js";
 import { renderViralVideos } from "./pages/viral-videos.js";
 import { renderSavedIdeas } from "./pages/saved-ideas.js";
+import { renderHuntTopic } from "./pages/hunt-topic.js";
+import { renderNicheFold } from "./pages/niche-fold.js";
+import { renderNicheCalc } from "./pages/niche-calc.js";
+import { renderSettings, currentMonthUsage, aiLimits } from "./pages/settings.js";
 
 // Seções com tela própria; as demais mostram "em breve".
 const PAGES = {
   "niche-finder": renderNicheFinder,
   "videos-virais": renderViralVideos,
   "ideias-salvas": renderSavedIdeas,
+  "cacar-tema": renderHuntTopic,
+  "dobra-de-nicho": renderNicheFold,
+  "calculadora-de-nicho": renderNicheCalc,
+  "configuracoes": renderSettings,
 };
 
 const todayPT = () =>
@@ -142,6 +150,9 @@ function renderHome(main) {
   const quotaCard = h("div", { class: "card", id: "card-quota" },
     h("div", { class: "card-label" }, "Cota YouTube hoje"),
     h("div", { class: "card-value muted" }, "…"));
+  const aiCard = h("div", { class: "card", id: "card-ai" },
+    h("div", { class: "card-label" }, "IA este mês"),
+    h("div", { class: "card-value muted" }, "…"));
 
   fill(main, 
     h("div", { class: "grid" },
@@ -152,10 +163,11 @@ function renderHome(main) {
         h("span", { class: `pill ${profile?.role === "admin" ? "gold" : ""}` },
           profile?.role === "admin" ? "admin" : "membro")),
       quotaCard,
+      aiCard,
       engineCard,
       h("div", { class: "card" },
         h("div", { class: "card-label" }, "Status do projeto"),
-        h("div", { class: "card-value small" }, "Fase 2 · Vídeos Virais + Ideias"),
+        h("div", { class: "card-value small" }, "Fase 3 · IA + Calculadora"),
         h("p", { class: "muted" },
           "Coleta 2x por dia (09h e 21h). Veja ",
           h("a", { href: "#/niche-finder", class: "link-gold" }, "Niche Finder"), ", ",
@@ -164,6 +176,20 @@ function renderHome(main) {
   );
   fillEngineCard();
   loadQuota(quotaCard);
+  loadAiCard(aiCard);
+}
+
+async function loadAiCard(card) {
+  const [usage, limits] = await Promise.all([currentMonthUsage(), aiLimits()]);
+  const spent = Number(usage.cost_usd) || 0;
+  const pct = limits.budget > 0 ? Math.min(100, (spent / limits.budget) * 100) : 100;
+  fill(card,
+    h("div", { class: "card-label" }, "IA este mês"),
+    h("div", { class: "card-value" }, fmtUsd(spent), h("span", { class: "muted unit" }, ` / ${fmtUsd(limits.budget)}`)),
+    h("div", { class: "bar" }, h("div", { class: "bar-fill", style: `width:${pct}%` })),
+    h("div", { class: "muted" },
+      `${usage.paid_calls} chamadas · ${usage.cache_hits} do cache`, usage.refusals ? ` · ${usage.refusals} recusadas` : "",
+      " · ", h("a", { href: "#/configuracoes", class: "link-gold" }, "limites")));
 }
 
 function fillEngineCard() {
