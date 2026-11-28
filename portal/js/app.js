@@ -15,10 +15,20 @@ function h(tag, attrs = {}, ...children) {
     else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else el.setAttribute(k, v === true ? "" : v);
   }
-  for (const c of children.flat()) {
-    if (c == null || c === false) continue;
-    el.append(c instanceof Node ? c : document.createTextNode(String(c)));
-  }
+  return fill(el, ...children);
+}
+
+/** Normaliza filhos: achata arrays (qualquer nível), ignora null/false, texto via TextNode. */
+function toNodes(children) {
+  return children
+    .flat(Infinity)
+    .filter((c) => c != null && c !== false)
+    .map((c) => (c instanceof Node ? c : document.createTextNode(String(c))));
+}
+
+/** Substitui o conteúdo de `el`. Use no lugar de el.replaceChildren(), que não achata arrays. */
+function fill(el, ...children) {
+  el.replaceChildren(...toNodes(children));
   return el;
 }
 
@@ -86,7 +96,7 @@ supabase.auth.onAuthStateChange((event, s) => {
 // ---------- sidebar ----------
 function renderNav() {
   const nav = $("#nav");
-  nav.replaceChildren(
+  fill(nav, 
     ...NAV.map((g) =>
       h("div", { class: "nav-group" },
         h("div", { class: "nav-group-title" }, g.group),
@@ -134,7 +144,7 @@ function route() {
 window.addEventListener("hashchange", route);
 
 function renderSoon(main, section) {
-  main.replaceChildren(
+  fill(main, 
     h("div", { class: "card soon" },
       h("div", { class: "soon-icon", "aria-hidden": "true" }, section.icon),
       h("h2", {}, section.label),
@@ -149,7 +159,7 @@ function renderHome(main) {
     h("div", { class: "card-label" }, "Cota YouTube hoje"),
     h("div", { class: "card-value muted" }, "…"));
 
-  main.replaceChildren(
+  fill(main, 
     h("div", { class: "grid" },
       h("div", { class: "card" },
         h("div", { class: "card-label" }, "Conta"),
@@ -175,7 +185,7 @@ function fillEngineCard() {
   const { online, info } = engineState;
   const tool = (name, ok) =>
     h("li", { class: ok ? "ok" : "bad" }, ok ? "✓ " : "✕ ", name);
-  card.replaceChildren(
+  fill(card, 
     h("div", { class: "card-label" }, "Motor local"),
     h("div", { class: `card-value small ${online ? "text-ok" : "text-bad"}` },
       online ? "Conectado" : "Desconectado"),
@@ -198,7 +208,7 @@ async function loadQuota(card) {
   const used = data?.units_used ?? 0;
   const limit = CONFIG.youtubeDailyQuota;
   const pct = Math.min(100, (used / limit) * 100);
-  card.replaceChildren(
+  fill(card, 
     h("div", { class: "card-label" }, "Cota YouTube hoje"),
     error
       ? h("div", { class: "text-bad" }, "Erro ao ler a cota")
