@@ -2,35 +2,13 @@ import { supabase } from "./supabase.js";
 import { NAV, findSection } from "./sections.js";
 import { startEngineWatch, onEngineChange, recheckEngine } from "./engine.js";
 import { CONFIG } from "../config.js";
+import { h, fill, $ } from "./dom.js";
+import { renderNicheFinder } from "./pages/niche-finder.js";
 
-// ---------- helpers ----------
-const $ = (sel) => document.querySelector(sel);
-
-/** Cria elemento sem innerHTML (texto sempre via textContent). */
-function h(tag, attrs = {}, ...children) {
-  const el = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v == null || v === false) continue;
-    if (k === "class") el.className = v;
-    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
-    else el.setAttribute(k, v === true ? "" : v);
-  }
-  return fill(el, ...children);
-}
-
-/** Normaliza filhos: achata arrays (qualquer nível), ignora null/false, texto via TextNode. */
-function toNodes(children) {
-  return children
-    .flat(Infinity)
-    .filter((c) => c != null && c !== false)
-    .map((c) => (c instanceof Node ? c : document.createTextNode(String(c))));
-}
-
-/** Substitui o conteúdo de `el`. Use no lugar de el.replaceChildren(), que não achata arrays. */
-function fill(el, ...children) {
-  el.replaceChildren(...toNodes(children));
-  return el;
-}
+// Seções com tela própria; as demais mostram "em breve".
+const PAGES = {
+  "niche-finder": renderNicheFinder,
+};
 
 const todayPT = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date());
@@ -138,6 +116,7 @@ function route() {
   $("#page-title").textContent = section.label;
   const main = $("#content");
   if (section.id === "inicio") renderHome(main);
+  else if (PAGES[section.id]) PAGES[section.id](main, { session, profile });
   else renderSoon(main, section);
   main.focus({ preventScroll: true });
 }
@@ -171,9 +150,10 @@ function renderHome(main) {
       engineCard,
       h("div", { class: "card" },
         h("div", { class: "card-label" }, "Status do projeto"),
-        h("div", { class: "card-value small" }, "Fase 0 · Fundação"),
+        h("div", { class: "card-value small" }, "Fase 1 · Coletor + Niche Finder"),
         h("p", { class: "muted" },
-          "Portal, login, motor local e pipeline de deploy prontos. As seções vão ganhar vida fase a fase."))),
+          "Coleta 2x por dia (09h e 21h). Veja os canais em ",
+          h("a", { href: "#/niche-finder", class: "link-gold" }, "Niche Finder"), "."))),
   );
   fillEngineCard();
   loadQuota(quotaCard);

@@ -1,17 +1,88 @@
-"""Coletor agendado do Central Viral (GitHub Actions).
+"""Coletor do Central Viral (GitHub Actions, 2x por dia).
 
-Fase 0: só confere se os secrets estão configurados e se o Supabase responde.
-Fases seguintes: coleta de canais/vídeos via YouTube Data API, registrando a cota
-gasta em api_quota_log.
+Fluxo de cada execução, do mais caro para o mais barato:
+  1. Descoberta: até N buscas `search.list` (100 unidades cada), em rodízio pelas
+     discovery_queries que estão "vencidas" (last_run_at + run_every_hours).
+  2. Canais: `channels.list` em lotes de 50 (1 unidade/lote) para os canais novos
+     e para todos os acompanhados. Grava um channel_snapshot por canal.
+  3. Uploads: `playlistItems.list` (1 unidade/canal), só para canais cujo
+     video_count mudou desde a última leitura.
+  4. Vídeos: `videos.list` em lotes de 50 (1 unidade/lote) para vídeos novos e
+     para os publicados nos últimos 45 dias. Grava 1 video_snapshot por dia.
 
-Variáveis de ambiente (GitHub Secrets):
-  SUPABASE_URL          https://hsfpmimffnwzvnajkxkm.supabase.co
-  SUPABASE_SECRET_KEY   secret / service_role key (ignora RLS — nunca expor)
+Cota: antes de cada chamada, confere o gasto do dia (fuso do Pacífico) e para ao
+chegar no teto (QUOTA_BUDGET, padrão 8000). Toda chamada vai para api_quota_log.
+
+Variáveis de ambiente (GitHub Secrets ou collector/.env):
+  SUPABASE_URL, SUPABASE_SECRET_KEY, YOUTUBE_API_KEY
 """
+from __future__ import annotations
+
+import argparse
 import os
+import re
 import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import requests
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parent / ".env")
+
+YT_BASE = "https://www.googleapis.com/youtube/v3"
+DEFAULT_BUDGET = int(os.getenv("QUOTA_BUDGET", "8000"))
+DEFAULT_MAX_SEARCHES = 5
+MAX_SUBS_NEW = 2_000_000          # descoberta ignora canais já gigantes
+VIDEO_REFRESH_DAYS = 45
+UPLOADS_OVERLAP = timedelta(days=2)
+PT = ZoneInfo("America/Los_Angeles")
+
+
+# ---------------- utilidades ----------------
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_ts(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def chunks(items: list, size: int):
+    for i in range(0, len(items), size):
+        yield items[i:i + size]
+
+
+def to_int(value) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+_DURATION = re.compile(r"^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$")
+
+
+def parse_duration(value: str | None) -> int | None:
+    m = _DURATION.match(value or "")
+    if not m:
+        return None
+    d, h, mi, s = (int(x or 0) for x in m.groups())
+    return d * 86400 + h * 3600 + mi * 60 + s
+
+
+def best_thumb(thumbs: dict, *prefs: str) -> str | None:
+    for key in prefs:
+        if thumbs.get(key, {}).get("url"):
+            return thumbs[key]["url"]
+    return None
 
 
 def env(name: str) -> str:
@@ -21,21 +92,334 @@ def env(name: str) -> str:
     return value
 
 
-def main() -> None:
-    url = env("SUPABASE_URL").rstrip("/")
-    key = env("SUPABASE_SECRET_KEY")
-    headers = {"apikey": key, "Authorization": f"Bearer {key}"} if key.startswith("eyJ") else {"apikey": key}
+# ---------------- Supabase (PostgREST) ----------------
+class DB:
+    PAGE = 1000
 
-    r = requests.get(
-        f"{url}/rest/v1/api_quota_daily",
-        params={"select": "day,api,units_used", "order": "day.desc", "limit": "1"},
-        headers=headers,
-        timeout=20,
-    )
-    if r.status_code != 200:
-        sys.exit(f"[erro] Supabase respondeu {r.status_code}: {r.text[:300]}")
-    print(f"[ok] Supabase acessível. Último registro de cota: {r.json() or 'nenhum'}")
+    def __init__(self, url: str, key: str):
+        self.base = f"{url.rstrip('/')}/rest/v1"
+        self.s = requests.Session()
+        self.s.headers.update({"apikey": key, "Content-Type": "application/json"})
+        if key.startswith("eyJ"):  # service_role JWT legado
+            self.s.headers["Authorization"] = f"Bearer {key}"
+
+    @staticmethod
+    def _check(r: requests.Response) -> None:
+        if r.status_code >= 300:
+            path = r.request.url.split("?")[0].rsplit("/", 1)[-1]
+            raise RuntimeError(f"Supabase {r.request.method} {path} -> {r.status_code}: {r.text[:500]}")
+
+    def select(self, table: str, **params) -> list[dict]:
+        rows, offset = [], 0
+        while True:
+            r = self.s.get(f"{self.base}/{table}",
+                           params={**params, "limit": self.PAGE, "offset": offset}, timeout=60)
+            self._check(r)
+            page = r.json()
+            rows.extend(page)
+            if len(page) < self.PAGE:
+                return rows
+            offset += self.PAGE
+
+    def insert(self, table: str, rows: list[dict]) -> None:
+        for part in chunks(rows, 500):
+            r = self.s.post(f"{self.base}/{table}", json=part,
+                            headers={"Prefer": "return=minimal"}, timeout=60)
+            self._check(r)
+
+    def upsert(self, table: str, rows: list[dict], on_conflict: str) -> None:
+        for part in chunks(rows, 500):
+            r = self.s.post(f"{self.base}/{table}", json=part, params={"on_conflict": on_conflict},
+                            headers={"Prefer": "resolution=merge-duplicates,return=minimal"}, timeout=60)
+            self._check(r)
+
+    def update(self, table: str, data: dict, **filters) -> None:
+        r = self.s.patch(f"{self.base}/{table}", json=data, params=filters,
+                         headers={"Prefer": "return=minimal"}, timeout=60)
+        self._check(r)
+
+
+# ---------------- YouTube Data API com controle de cota ----------------
+class QuotaExhausted(Exception):
+    pass
+
+
+class YouTube:
+    def __init__(self, key: str, spent_today: int, budget: int):
+        self.key = key
+        self.spent = spent_today
+        self.budget = budget
+        self.used_now = 0
+        self.log: list[dict] = []
+        self.s = requests.Session()
+
+    def get(self, endpoint: str, cost: int, operation: str, meta: dict | None = None, **params):
+        if self.spent + cost > self.budget:
+            raise QuotaExhausted(f"teto de {self.budget} unidades atingido (gasto hoje: {self.spent})")
+        r = self.s.get(f"{YT_BASE}/{endpoint}", params={**params, "key": self.key}, timeout=30)
+        # chamada feita = cota gasta, mesmo com erro
+        self.spent += cost
+        self.used_now += cost
+        self.log.append({"api": "youtube_data_v3", "operation": operation, "units": cost,
+                         "source": "collector", "meta": meta or {}})
+        if r.status_code == 403 and ("quotaExceeded" in r.text or "dailyLimitExceeded" in r.text):
+            raise QuotaExhausted("YouTube respondeu quotaExceeded")
+        if r.status_code == 404:
+            return None
+        if r.status_code >= 300:
+            # nunca imprimir r.url: contém a chave
+            raise RuntimeError(f"YouTube {endpoint} -> {r.status_code}: {r.text[:300]}")
+        return r.json()
+
+
+def quota_spent_today(db: DB) -> int:
+    today = datetime.now(PT).date().isoformat()
+    rows = db.select("api_quota_daily", select="units_used",
+                     day=f"eq.{today}", api="eq.youtube_data_v3")
+    return sum(r["units_used"] or 0 for r in rows)
+
+
+# ---------------- etapas ----------------
+def discover(db: DB, yt: YouTube, known: dict, max_searches: int, stats: dict) -> dict:
+    """Roda buscas vencidas e devolve {channel_id: meta} de canais ainda não catalogados."""
+    now = utcnow()
+    queries = db.select("discovery_queries", active="eq.true",
+                        select="id,query,lang,region,category,run_every_hours,published_within_days,last_run_at")
+    due = [q for q in queries
+           if not q["last_run_at"]
+           or parse_ts(q["last_run_at"]) + timedelta(hours=q["run_every_hours"]) <= now]
+    due.sort(key=lambda q: q["last_run_at"] or "")
+    candidates: dict[str, dict] = {}
+
+    for q in due[:max_searches]:
+        params = dict(part="snippet", type="video", order="viewCount", maxResults=50,
+                      q=q["query"], relevanceLanguage=q["lang"], safeSearch="none",
+                      publishedAfter=iso(now - timedelta(days=q["published_within_days"])))
+        if q["region"]:
+            params["regionCode"] = q["region"]
+        data = yt.get("search", 100, "search.list", {"query_id": q["id"], "q": q["query"]}, **params) or {}
+        items = data.get("items", [])
+        found = {it["snippet"]["channelId"] for it in items if it.get("snippet", {}).get("channelId")}
+        new = [cid for cid in found if cid not in known and cid not in candidates]
+        for cid in new:
+            candidates[cid] = {"query_id": q["id"], "lang": q["lang"], "category": q["category"]}
+        db.update("discovery_queries",
+                  {"last_run_at": iso(now), "last_result_count": len(items), "last_new_channels": len(new)},
+                  id=f"eq.{q['id']}")
+        stats["searches"] += 1
+        print(f"  busca [{q['lang']}] {q['query']!r}: {len(items)} vídeos, {len(new)} canais novos")
+
+    stats["candidates"] = len(candidates)
+    return candidates
+
+
+def channel_row(item: dict, now_iso: str) -> dict:
+    sn, st, cd = item.get("snippet", {}), item.get("statistics", {}), item.get("contentDetails", {})
+    hidden = bool(st.get("hiddenSubscriberCount"))
+    return {
+        "id": item["id"],
+        "title": sn.get("title") or item["id"],
+        "handle": sn.get("customUrl"),
+        "description": (sn.get("description") or "")[:1000],
+        "thumbnail_url": best_thumb(sn.get("thumbnails", {}), "medium", "high", "default"),
+        "country": sn.get("country"),
+        "default_language": sn.get("defaultLanguage"),
+        "published_at": sn.get("publishedAt"),
+        "uploads_playlist_id": cd.get("relatedPlaylists", {}).get("uploads"),
+        "subscriber_count": None if hidden else to_int(st.get("subscriberCount")),
+        "view_count": to_int(st.get("viewCount")),
+        "video_count": to_int(st.get("videoCount")),
+        "hidden_subscriber_count": hidden,
+        "yt_status": "active",
+        "terminated_at": None,
+        "last_checked_at": now_iso,
+    }
+
+
+def refresh_channels(db: DB, yt: YouTube, known: dict, candidates: dict, stats: dict) -> None:
+    now_iso = iso(utcnow())
+    tracked = [cid for cid, r in known.items() if r["tracking"]]
+    ids = list(candidates) + tracked
+    requested: set[str] = set()
+    returned: dict[str, dict] = {}
+    exhausted = None
+    try:
+        for batch in chunks(ids, 50):
+            data = yt.get("channels", 1, "channels.list", {"n": len(batch)},
+                          part="snippet,statistics,contentDetails", id=",".join(batch), maxResults=50) or {}
+            requested.update(batch)
+            for it in data.get("items", []):
+                returned[it["id"]] = it
+    except QuotaExhausted as e:
+        exhausted = e
+
+    new_rows, upd_rows = [], []
+    for cid, it in returned.items():
+        row = channel_row(it, now_iso)
+        if cid in candidates:
+            if row["subscriber_count"] is not None and row["subscriber_count"] > MAX_SUBS_NEW:
+                stats["skipped_big"] += 1
+                continue
+            meta = candidates[cid]
+            dl = (row["default_language"] or "")[:2].lower()
+            row.update({"lang": dl if dl in ("en", "es", "pt") else meta["lang"],
+                        "category": meta["category"], "discovered_by_query": meta["query_id"]})
+            new_rows.append(row)
+        else:
+            upd_rows.append(row)
+
+    db.upsert("channels", new_rows, "id")
+    db.upsert("channels", upd_rows, "id")
+    db.insert("channel_snapshots", [
+        {"channel_id": r["id"], "subscriber_count": r["subscriber_count"],
+         "view_count": r["view_count"], "video_count": r["video_count"]}
+        for r in new_rows + upd_rows
+    ])
+    stats["new_channels"] = len(new_rows)
+    stats["channels_refreshed"] = len(upd_rows)
+
+    # sumiu do channels.list => derrubado/apagado (só entre os que foram de fato consultados)
+    missing = [cid for cid in tracked
+               if cid in requested and cid not in returned and known[cid]["yt_status"] != "terminated"]
+    for batch in chunks(missing, 100):
+        db.update("channels", {"yt_status": "terminated", "terminated_at": now_iso},
+                  id=f"in.({','.join(batch)})")
+    stats["terminated"] = len(missing)
+    if exhausted:
+        raise exhausted
+
+
+def recent_video_ids(db: DB) -> list[str]:
+    since = iso(utcnow() - timedelta(days=VIDEO_REFRESH_DAYS))
+    return [r["id"] for r in db.select("videos", select="id", published_at=f"gte.{since}")]
+
+
+def fetch_uploads(db: DB, yt: YouTube, n_recent: int, stats: dict) -> tuple[list[str], list[dict]]:
+    """Lê a playlist de uploads dos canais cujo video_count mudou.
+
+    Devolve (ids de vídeos novos, canais lidos). Os canais só são marcados como lidos
+    depois que os vídeos forem gravados (mark_uploads_checked), e a leitura para antes
+    de comer a cota que o videos.list vai precisar.
+    """
+    chans = db.select("channels", yt_status="eq.active", tracking="eq.true",
+                      uploads_playlist_id="not.is.null", order="uploads_checked_at.asc.nullsfirst",
+                      select="id,uploads_playlist_id,video_count,uploads_checked_video_count,uploads_checked_at")
+    todo = [c for c in chans if c["uploads_checked_video_count"] != c["video_count"]]
+    new_ids: list[str] = []
+    checked: list[dict] = []
+    for c in todo:
+        reserve = -(-(len(new_ids) + n_recent + 50) // 50)  # lotes de videos.list ainda necessários
+        if yt.spent + 1 + reserve > yt.budget:
+            print(f"  [aviso] parando leitura de uploads para reservar {reserve} unidades ao videos.list")
+            break
+        data = yt.get("playlistItems", 1, "playlistItems.list", {"channel": c["id"]},
+                      part="contentDetails", playlistId=c["uploads_playlist_id"], maxResults=50) or {}
+        last = parse_ts(c["uploads_checked_at"])
+        cutoff = last - UPLOADS_OVERLAP if last else None
+        for it in data.get("items", []):
+            cd = it.get("contentDetails", {})
+            pub = parse_ts(cd.get("videoPublishedAt"))
+            if cd.get("videoId") and (cutoff is None or (pub and pub >= cutoff)):
+                new_ids.append(cd["videoId"])
+        checked.append(c)
+        stats["playlists"] += 1
+    return new_ids, checked
+
+
+def mark_uploads_checked(db: DB, checked: list[dict]) -> None:
+    now_iso = iso(utcnow())
+    for c in checked:
+        db.update("channels", {"uploads_checked_video_count": c["video_count"], "uploads_checked_at": now_iso},
+                  id=f"eq.{c['id']}")
+
+
+def video_row(item: dict, now_iso: str) -> dict:
+    sn, st, cd = item.get("snippet", {}), item.get("statistics", {}), item.get("contentDetails", {})
+    return {
+        "id": item["id"],
+        "channel_id": sn.get("channelId"),
+        "title": sn.get("title") or item["id"],
+        "published_at": sn.get("publishedAt"),
+        "duration_s": parse_duration(cd.get("duration")),
+        "thumbnail_url": best_thumb(sn.get("thumbnails", {}), "medium", "high", "default"),
+        "view_count": to_int(st.get("viewCount")),
+        "like_count": to_int(st.get("likeCount")),
+        "comment_count": to_int(st.get("commentCount")),
+        "last_checked_at": now_iso,
+    }
+
+
+def refresh_videos(db: DB, yt: YouTube, new_ids: list[str], recent: list[str], stats: dict) -> None:
+    ids = list(dict.fromkeys(new_ids + recent))  # novos primeiro
+    now = utcnow()
+    now_iso, today = iso(now), now.date().isoformat()
+    known_channels = {r["id"] for r in db.select("channels", select="id")}
+    rows: list[dict] = []
+    exhausted = None
+    try:
+        for batch in chunks(ids, 50):
+            data = yt.get("videos", 1, "videos.list", {"n": len(batch)},
+                          part="snippet,contentDetails,statistics", id=",".join(batch), maxResults=50) or {}
+            rows.extend(video_row(it, now_iso) for it in data.get("items", []))
+    except QuotaExhausted as e:
+        exhausted = e
+
+    rows = [r for r in rows if r["channel_id"] in known_channels]
+    db.upsert("videos", rows, "id")
+    db.upsert("video_snapshots", [
+        {"video_id": r["id"], "captured_on": today, "captured_at": now_iso,
+         "view_count": r["view_count"], "like_count": r["like_count"], "comment_count": r["comment_count"]}
+        for r in rows
+    ], "video_id,captured_on")
+    stats["videos"] = len(rows)
+    if exhausted:
+        raise exhausted
+
+
+# ---------------- main ----------------
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Coletor do Central Viral")
+    ap.add_argument("--max-searches", type=int, default=DEFAULT_MAX_SEARCHES,
+                    help="buscas search.list por execução (100 unidades cada)")
+    ap.add_argument("--budget", type=int, default=DEFAULT_BUDGET,
+                    help="teto de unidades do dia (fuso do Pacífico)")
+    args = ap.parse_args()
+
+    db = DB(env("SUPABASE_URL"), env("SUPABASE_SECRET_KEY"))
+    spent = quota_spent_today(db)
+    yt = YouTube(env("YOUTUBE_API_KEY"), spent, args.budget)
+    print(f"Cota gasta hoje antes de começar: {spent}/{args.budget}")
+
+    stats = dict(searches=0, candidates=0, new_channels=0, skipped_big=0, channels_refreshed=0,
+                 terminated=0, playlists=0, videos=0)
+    status = 0
+    try:
+        known = {r["id"]: r for r in db.select("channels", select="id,tracking,yt_status")}
+        print("1) Descoberta")
+        candidates = discover(db, yt, known, args.max_searches, stats)
+        print("2) Canais")
+        refresh_channels(db, yt, known, candidates, stats)
+        print("3) Uploads")
+        recent = recent_video_ids(db)
+        new_ids, checked = fetch_uploads(db, yt, len(recent), stats)
+        print("4) Vídeos")
+        refresh_videos(db, yt, new_ids, recent, stats)
+        mark_uploads_checked(db, checked)
+    except QuotaExhausted as e:
+        print(f"[aviso] parando: {e}")
+    except Exception as e:  # noqa: BLE001
+        print(f"[erro] {e}")
+        status = 1
+    finally:
+        if yt.log:
+            try:
+                db.insert("api_quota_log", yt.log)
+            except Exception as e:  # noqa: BLE001
+                print(f"[erro] falha ao gravar api_quota_log: {e}")
+                status = 1
+        print(f"Resumo: {stats} | unidades nesta execução: {yt.used_now} | total hoje: {yt.spent}")
+    return status
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
