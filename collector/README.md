@@ -42,6 +42,11 @@ O idioma do canal fica na view `channel_languages`. A prioridade é:
 
 A coluna `lang_source` (`videos` / `canal` / `busca`) diz de onde o idioma veio.
 
+Para reler os vídeos que ainda estão sem idioma (1 unidade a cada 50 vídeos; ignora canais excluídos):
+```powershell
+.\.venv\Scripts\python collector.py --backfill-languages
+```
+
 ## Rodar localmente
 1. Preencha `collector/.env` (modelo em `.env.example`).
 2. Rode:
