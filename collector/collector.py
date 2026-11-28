@@ -85,10 +85,23 @@ def best_thumb(thumbs: dict, *prefs: str) -> str | None:
     return None
 
 
+_ENV_FORMATS = {
+    "SUPABASE_URL": (lambda v: v.startswith("https://") and ".supabase.co" in v,
+                     "deve ser a URL do projeto (https://<id>.supabase.co)"),
+    "SUPABASE_SECRET_KEY": (lambda v: v.startswith(("sb_secret_", "eyJ")),
+                            "deve ser a secret key (sb_secret_...) ou a service_role (eyJ...)"),
+    "YOUTUBE_API_KEY": (lambda v: v.startswith("AIza"), "deve ser a chave da YouTube Data API (AIza...)"),
+}
+
+
 def env(name: str) -> str:
+    """Lê e valida o formato da variável, sem nunca imprimir o valor."""
     value = os.environ.get(name, "").strip()
     if not value:
         sys.exit(f"[erro] variável de ambiente ausente: {name}")
+    ok, hint = _ENV_FORMATS.get(name, (lambda v: True, ""))
+    if not ok(value):
+        sys.exit(f"[erro] {name} com formato inválido: {hint}")
     return value
 
 
