@@ -4,10 +4,14 @@ import { startEngineWatch, onEngineChange, recheckEngine } from "./engine.js";
 import { CONFIG } from "../config.js";
 import { h, fill, $ } from "./dom.js";
 import { renderNicheFinder } from "./pages/niche-finder.js";
+import { renderViralVideos } from "./pages/viral-videos.js";
+import { renderSavedIdeas } from "./pages/saved-ideas.js";
 
 // Seções com tela própria; as demais mostram "em breve".
 const PAGES = {
   "niche-finder": renderNicheFinder,
+  "videos-virais": renderViralVideos,
+  "ideias-salvas": renderSavedIdeas,
 };
 
 const todayPT = () =>
@@ -106,8 +110,9 @@ $("#engine-badge").addEventListener("click", recheckEngine);
 // ---------- rotas ----------
 function route() {
   if (!session) return;
-  const id = location.hash.replace(/^#\/?/, "") || "inicio";
-  const section = findSection(id) || findSection("inicio");
+  const [path, query = ""] = location.hash.replace(/^#\/?/, "").split("?");
+  const params = new URLSearchParams(query);
+  const section = findSection(path || "inicio") || findSection("inicio");
   document.querySelectorAll(".nav-item").forEach((a) =>
     a.classList.toggle("active", a.dataset.id === section.id));
   document.body.classList.remove("nav-open");
@@ -116,7 +121,7 @@ function route() {
   $("#page-title").textContent = section.label;
   const main = $("#content");
   if (section.id === "inicio") renderHome(main);
-  else if (PAGES[section.id]) PAGES[section.id](main, { session, profile });
+  else if (PAGES[section.id]) PAGES[section.id](main, { session, profile, params });
   else renderSoon(main, section);
   main.focus({ preventScroll: true });
 }
@@ -150,10 +155,12 @@ function renderHome(main) {
       engineCard,
       h("div", { class: "card" },
         h("div", { class: "card-label" }, "Status do projeto"),
-        h("div", { class: "card-value small" }, "Fase 1 · Coletor + Niche Finder"),
+        h("div", { class: "card-value small" }, "Fase 2 · Vídeos Virais + Ideias"),
         h("p", { class: "muted" },
-          "Coleta 2x por dia (09h e 21h). Veja os canais em ",
-          h("a", { href: "#/niche-finder", class: "link-gold" }, "Niche Finder"), "."))),
+          "Coleta 2x por dia (09h e 21h). Veja ",
+          h("a", { href: "#/niche-finder", class: "link-gold" }, "Niche Finder"), ", ",
+          h("a", { href: "#/videos-virais", class: "link-gold" }, "Vídeos Virais"), " e ",
+          h("a", { href: "#/ideias-salvas", class: "link-gold" }, "Ideias Salvas"), "."))),
   );
   fillEngineCard();
   loadQuota(quotaCard);

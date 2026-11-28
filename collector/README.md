@@ -23,6 +23,16 @@ Grava no Supabase com a secret key.
 
 Estimativa: ~1.000 unidades/dia em buscas, mais ~1 unidade por canal que postou e ~1 a cada 50 vídeos recentes.
 
+## Categoria dos vídeos
+O `videos.list` grava `category_id`, a categoria do YouTube. Isso não custa nada a mais.
+A categoria do canal fica na view `channel_categories` e é a mais frequente entre os vídeos dele.
+Canal com "podcast" no nome ou na descrição vira `podcast`.
+
+Para preencher vídeos antigos que ainda estão sem categoria (1 unidade a cada 50 vídeos; ignora canais excluídos):
+```powershell
+.\.venv\Scripts\python collector.py --backfill-categories
+```
+
 ## Rodar localmente
 1. Preencha `collector/.env` (modelo em `.env.example`).
 2. Rode:

@@ -3,22 +3,12 @@ import { supabase } from "../supabase.js";
 import {
   h, s, fill, fmtCompact, fmtInt, fmtPct, fmtDateTime, timeAgo, fmtSpan, fmtDuration,
 } from "../dom.js";
+import {
+  LANGS, CATEGORY_LABELS, categoryLabel, themeLabel, categoryOptions as buildCategoryOptions, flagImg,
+} from "../labels.js";
 
 const PAGE_SIZE = 24;
 const STORE_KEY = "cv.nicheFinder.filters";
-
-const CATEGORY_LABELS = {
-  documentario: "Documentário",
-  curiosidades: "Curiosidades",
-  historia: "História",
-  animacao_3d: "Animação 3D",
-  mapas: "Mapas",
-};
-const LANGS = {
-  en: { label: "Inglês", flag: "us" },
-  es: { label: "Espanhol", flag: "es" },
-  pt: { label: "Português", flag: "br" },
-};
 const STATUS_CLASS = {
   Explodindo: "st-explodindo", Subindo: "st-subindo", "Estável": "st-estavel", Caindo: "st-caindo",
 };
@@ -51,9 +41,10 @@ const DEFAULTS = {
   category: "", lang: "", subs: "", vpd: "", dur: "", activity: "sem_derrubados", monet: "", order: "views_per_day",
 };
 
-let categoryOptions = Object.entries(CATEGORY_LABELS);
+let categoryOptions = buildCategoryOptions();
 let state = { ...DEFAULTS };
 let ctx = null;
+let onlyChannel = null; // "Ver canal" vindo de Vídeos Virais (#/niche-finder?canal=UC...)
 let reqSeq = 0;
 let offset = 0;
 let els = {};
@@ -62,6 +53,8 @@ function loadState() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
     state = { ...DEFAULTS, ...saved };
+    // até a Fase 1, "category" guardava o tema da busca; agora é a categoria real
+    if (state.category && !CATEGORY_LABELS[state.category]) state.category = "";
   } catch { state = { ...DEFAULTS }; }
 }
 function saveState() {
@@ -74,6 +67,9 @@ const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString();
 // ---------- consulta ----------
 function buildQuery() {
   let q = supabase.from("channel_metrics").select("*", { count: "exact" });
+  if (onlyChannel) {
+    return q.eq("id", onlyChannel).range(0, 0);
+  }
 
   if (state.format === "long") q = q.in("format", ["long", "misto"]);
   if (state.format === "shorts") q = q.in("format", ["shorts", "misto"]);
@@ -84,7 +80,7 @@ function buildQuery() {
   const term = state.q.trim().replace(/[%*,()\\]/g, " ").trim();
   if (term) q = q.ilike("search_text", `%${term}%`);
 
-  if (state.category) q = q.eq("category", state.category);
+  if (state.category) q = q.eq("yt_category", state.category);
   if (state.lang) q = q.eq("lang", state.lang);
   for (const sel of SELECTS.filter((x) => x.col)) {
     const v = state[sel.key];
@@ -144,28 +140,15 @@ async function loadSummary() {
     h("strong", {}, `${fmtInt(sum.channels)} canais`), " · ",
     h("span", { class: "text-ok" }, `+${fmtInt(sum.new_this_week)} novos esta semana`), " · ",
     `Números atualizados em ${fmtDateTime(sum.updated_at)}`);
+  categoryOptions = buildCategoryOptions(sum.categories || []);
+  if (onlyChannel) return; // sem pílulas/selects nesse modo
   els.novosCount.textContent = fmtInt(sum.new_this_week);
-
-  const known = new Set(Object.keys(CATEGORY_LABELS));
-  categoryOptions = [
-    ...Object.entries(CATEGORY_LABELS),
-    ...(sum.categories || []).filter((c) => !known.has(c)).map((c) => [c, c]),
-  ];
   const catSelect = els.selects.category;
   fill(catSelect, SELECTS[0].options().map(([v, l]) => h("option", { value: v }, l)));
   catSelect.value = state.category;
 }
 
 // ---------- card ----------
-function flagImg(lang) {
-  const l = LANGS[lang];
-  if (!l) return null;
-  return h("img", {
-    class: "ch-flag", src: `https://flagcdn.com/w40/${l.flag}.png`, alt: l.label, title: l.label,
-    width: 18, height: 13, loading: "lazy",
-  });
-}
-
 function autoSummary(ch) {
   const dur = ch.avg_duration_s != null ? `~${fmtDuration(ch.avg_duration_s)}` : "";
   if (ch.format === "shorts") return `Shorts de ${dur || "curta duração"}`;
@@ -269,7 +252,9 @@ function card(ch) {
         flagImg(ch.lang)),
       h("div", { class: "ch-id" },
         h("a", { class: "ch-name", href: ytUrl, target: "_blank", rel: "noopener noreferrer" }, ch.title),
-        h("div", { class: "ch-cat" }, CATEGORY_LABELS[ch.category] || ch.category || "Sem categoria"),
+        h("div", { class: "ch-cat" }, categoryLabel(ch.yt_category),
+          themeLabel(ch.category) && h("span", { class: "ch-theme", title: "Tema da busca que encontrou o canal" },
+            ` · tema: ${themeLabel(ch.category)}`)),
         h("div", { class: "ch-desc" }, ch.format_summary || autoSummary(ch))),
       h("div", { class: "ch-side" }, statusBadge, favButton(ch))),
     thumbs(ch),
@@ -323,6 +308,14 @@ function renderControls() {
   const reset = h("button", { class: "btn-ghost nf-reset", type: "button" }, "Limpar filtros");
   reset.addEventListener("click", () => { state = { ...DEFAULTS }; refresh(); });
 
+  if (onlyChannel) {
+    fill(els.controls,
+      h("div", { class: "nf-banner" },
+        "Mostrando um canal específico. ",
+        h("a", { href: "#/niche-finder", class: "link-gold" }, "Ver todos os canais")));
+    return;
+  }
+
   fill(els.controls,
     h("div", { class: "nf-pills" },
       h("div", { class: "pill-group" }, formatPills),
@@ -343,6 +336,8 @@ function refresh() {
 // ---------- entrada ----------
 export function renderNicheFinder(main, context) {
   ctx = context;
+  const canal = context.params?.get("canal");
+  onlyChannel = canal && /^UC[A-Za-z0-9_-]{22}$/.test(canal) ? canal : null;
   loadState();
   els = {
     summary: h("div", { class: "nf-summary muted" }, "…"),

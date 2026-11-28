@@ -372,6 +372,24 @@ def exclude_tutorial_channels(db: DB, channel_ids: list[str], stats: dict, verbo
                     print(f"  [filtro] {ch['title']!r}: {reason}")
 
 
+def backfill_categories(db: DB, yt: YouTube, stats: dict) -> None:
+    """Relê (videos.list, 1 unidade/50) os vídeos ainda sem category_id. Atualiza também as views."""
+    # só vídeos de canais que estão no catálogo (ignora os excluídos, ex.: tutoriais)
+    ids = [r["id"] for r in db.select("videos", select="id,channels!inner(excluded_reason)",
+                                      category_id="is.null", **{"channels.excluded_reason": "is.null"})]
+    print(f"{len(ids)} vídeos sem categoria (~{-(-len(ids) // 50)} unidades)")
+    now_iso = iso(utcnow())
+    try:
+        for batch in chunks(ids, 50):
+            data = yt.get("videos", 1, "videos.list", {"n": len(batch), "backfill": "category"},
+                          part="snippet,contentDetails,statistics", id=",".join(batch), maxResults=50) or {}
+            rows = [video_row(it, now_iso) for it in data.get("items", [])]
+            db.upsert("videos", rows, "id")
+            stats["videos"] += len(rows)
+    finally:
+        print(f"  categorias preenchidas: {stats['videos']}")
+
+
 def reclassify(db: DB, stats: dict) -> None:
     """Reaplica o filtro a todo o catálogo ainda não excluído. Não chama o YouTube."""
     ids = [r["id"] for r in db.select("channels", select="id", excluded_reason="is.null")]
@@ -393,6 +411,7 @@ def video_row(item: dict, now_iso: str) -> dict:
         "channel_id": sn.get("channelId"),
         "title": sn.get("title") or item["id"],
         "published_at": sn.get("publishedAt"),
+        "category_id": sn.get("categoryId"),
         "duration_s": parse_duration(cd.get("duration")),
         "thumbnail_url": best_thumb(sn.get("thumbnails", {}), "medium", "high", "default"),
         "view_count": to_int(st.get("viewCount")),
@@ -438,6 +457,8 @@ def main() -> int:
                     help="teto de unidades do dia (fuso do Pacífico)")
     ap.add_argument("--reclassify", action="store_true",
                     help="só reaplica o filtro de tutoriais ao catálogo (não usa cota do YouTube)")
+    ap.add_argument("--backfill-categories", action="store_true",
+                    help="só preenche videos.category_id dos vídeos antigos (1 unidade por 50 vídeos)")
     args = ap.parse_args()
 
     db = DB(env("SUPABASE_URL"), env("SUPABASE_SECRET_KEY"))
@@ -450,6 +471,22 @@ def main() -> int:
     spent = quota_spent_today(db)
     yt = YouTube(env("YOUTUBE_API_KEY"), spent, args.budget)
     print(f"Cota gasta hoje antes de começar: {spent}/{args.budget}")
+
+    if args.backfill_categories:
+        stats = {"videos": 0}
+        status = 0
+        try:
+            backfill_categories(db, yt, stats)
+        except QuotaExhausted as e:
+            print(f"[aviso] parando: {e}")
+        except Exception as e:  # noqa: BLE001
+            print(f"[erro] {e}")
+            status = 1
+        finally:
+            if yt.log:
+                db.insert("api_quota_log", yt.log)
+            print(f"Resumo: {stats} | unidades: {yt.used_now} | total hoje: {yt.spent}")
+        return status
 
     stats = dict(searches=0, candidates=0, new_channels=0, skipped_big=0, excluded_tutorial=0,
                  channels_refreshed=0, terminated=0, playlists=0, videos=0)

@@ -72,6 +72,29 @@ export function fmtSpan(days) {
   return `${Math.round(days / 365)} anos`;
 }
 
+/** 543 → "9:03", 3723 → "1:02:03" (formato de duração do YouTube) */
+export function fmtClock(sec) {
+  if (sec == null) return "";
+  const hh = Math.floor(sec / 3600), mm = Math.floor((sec % 3600) / 60), ss = sec % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return hh ? `${hh}:${pad(mm)}:${pad(ss)}` : `${mm}:${pad(ss)}`;
+}
+
+/** 12.4 → "12,4x", 1430.3 → "1.430x" */
+export function fmtMultiplier(m) {
+  if (m == null) return "—";
+  return `${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: m >= 100 ? 0 : 1 }).format(m)}x`;
+}
+
+/** Classe de cor do selo do multiplicador. */
+export function multTier(m) {
+  if (m >= 100) return "m-100";
+  if (m >= 10) return "m-10";
+  if (m >= 5) return "m-5";
+  if (m >= 2) return "m-2";
+  return "m-1";
+}
+
 /** 540 → "9 min", 45 → "45 s" */
 export function fmtDuration(sec) {
   if (sec == null) return "—";
