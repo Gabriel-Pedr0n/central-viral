@@ -29,6 +29,7 @@ jobs:
           cache: pip
           cache-dependency-path: collector/requirements.txt
       - run: pip install -r collector/requirements.txt
+      - run: python collector/test_tutorial_filter.py
       - run: python collector/collector.py --max-searches "$MAX_SEARCHES"
         env:
           MAX_SEARCHES: ${{ github.event.inputs.max_searches || '5' }}

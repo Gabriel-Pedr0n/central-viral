@@ -29,6 +29,8 @@ from zoneinfo import ZoneInfo
 import requests
 from dotenv import load_dotenv
 
+import tutorial_filter
+
 load_dotenv(Path(__file__).resolve().parent / ".env")
 
 YT_BASE = "https://www.googleapis.com/youtube/v3"
@@ -266,7 +268,7 @@ def refresh_channels(db: DB, yt: YouTube, known: dict, candidates: dict, stats: 
     except QuotaExhausted as e:
         exhausted = e
 
-    new_rows, upd_rows = [], []
+    new_rows, upd_rows, excluded_rows = [], [], []
     for cid, it in returned.items():
         row = channel_row(it, now_iso)
         if cid in candidates:
@@ -277,12 +279,21 @@ def refresh_channels(db: DB, yt: YouTube, known: dict, candidates: dict, stats: 
             dl = (row["default_language"] or "")[:2].lower()
             row.update({"lang": dl if dl in ("en", "es", "pt") else meta["lang"],
                         "category": meta["category"], "discovered_by_query": meta["query_id"]})
+            reason = tutorial_filter.channel_reason(row["title"], row["description"])
+            if reason:
+                # fica gravado como bloqueio: a descoberta não re-adiciona nem gasta cota de novo
+                row.update({"excluded_reason": reason, "excluded_at": now_iso, "tracking": False})
+                excluded_rows.append(row)
+                print(f"  [filtro] {row['title']!r}: {reason}")
+                continue
             new_rows.append(row)
         else:
             upd_rows.append(row)
 
     db.upsert("channels", new_rows, "id")
+    db.upsert("channels", excluded_rows, "id")
     db.upsert("channels", upd_rows, "id")
+    stats["excluded_tutorial"] += len(excluded_rows)
     db.insert("channel_snapshots", [
         {"channel_id": r["id"], "subscriber_count": r["subscriber_count"],
          "view_count": r["view_count"], "video_count": r["video_count"]}
@@ -337,6 +348,35 @@ def fetch_uploads(db: DB, yt: YouTube, n_recent: int, stats: dict) -> tuple[list
         checked.append(c)
         stats["playlists"] += 1
     return new_ids, checked
+
+
+def exclude_tutorial_channels(db: DB, channel_ids: list[str], stats: dict, verbose: bool = True) -> None:
+    """Estágio 2 do filtro: nome/descrição + proporção de títulos de tutorial (sem gastar cota)."""
+    if not channel_ids:
+        return
+    now_iso = iso(utcnow())
+    for batch in chunks(channel_ids, 100):
+        ids = ",".join(batch)
+        chans = db.select("channels", select="id,title,description", id=f"in.({ids})")
+        titles: dict[str, list[str]] = {cid: [] for cid in batch}
+        for v in db.select("videos", select="channel_id,title", channel_id=f"in.({ids})"):
+            titles[v["channel_id"]].append(v["title"])
+        for ch in chans:
+            reason = (tutorial_filter.channel_reason(ch["title"], ch["description"])
+                      or tutorial_filter.titles_reason(titles.get(ch["id"], [])))
+            if reason:
+                db.update("channels", {"excluded_reason": reason, "excluded_at": now_iso, "tracking": False},
+                          id=f"eq.{ch['id']}")
+                stats["excluded_tutorial"] += 1
+                if verbose:
+                    print(f"  [filtro] {ch['title']!r}: {reason}")
+
+
+def reclassify(db: DB, stats: dict) -> None:
+    """Reaplica o filtro a todo o catálogo ainda não excluído. Não chama o YouTube."""
+    ids = [r["id"] for r in db.select("channels", select="id", excluded_reason="is.null")]
+    print(f"Reclassificando {len(ids)} canais…")
+    exclude_tutorial_channels(db, ids, stats)
 
 
 def mark_uploads_checked(db: DB, checked: list[dict]) -> None:
@@ -396,15 +436,23 @@ def main() -> int:
                     help="buscas search.list por execução (100 unidades cada)")
     ap.add_argument("--budget", type=int, default=DEFAULT_BUDGET,
                     help="teto de unidades do dia (fuso do Pacífico)")
+    ap.add_argument("--reclassify", action="store_true",
+                    help="só reaplica o filtro de tutoriais ao catálogo (não usa cota do YouTube)")
     args = ap.parse_args()
 
     db = DB(env("SUPABASE_URL"), env("SUPABASE_SECRET_KEY"))
+    if args.reclassify:
+        stats = {"excluded_tutorial": 0}
+        reclassify(db, stats)
+        print(f"Resumo: {stats}")
+        return 0
+
     spent = quota_spent_today(db)
     yt = YouTube(env("YOUTUBE_API_KEY"), spent, args.budget)
     print(f"Cota gasta hoje antes de começar: {spent}/{args.budget}")
 
-    stats = dict(searches=0, candidates=0, new_channels=0, skipped_big=0, channels_refreshed=0,
-                 terminated=0, playlists=0, videos=0)
+    stats = dict(searches=0, candidates=0, new_channels=0, skipped_big=0, excluded_tutorial=0,
+                 channels_refreshed=0, terminated=0, playlists=0, videos=0)
     status = 0
     try:
         known = {r["id"]: r for r in db.select("channels", select="id,tracking,yt_status")}
@@ -418,6 +466,8 @@ def main() -> int:
         print("4) Vídeos")
         refresh_videos(db, yt, new_ids, recent, stats)
         mark_uploads_checked(db, checked)
+        print("5) Filtro de tutoriais (canais lidos pela 1ª vez)")
+        exclude_tutorial_channels(db, [c["id"] for c in checked if not c["uploads_checked_at"]], stats)
     except QuotaExhausted as e:
         print(f"[aviso] parando: {e}")
     except Exception as e:  # noqa: BLE001
