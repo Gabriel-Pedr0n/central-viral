@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Central Viral</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230d0d0f'/%3E%3Cpath d='M16 5l11 22H5z' fill='none' stroke='%23C9A54C' stroke-width='2.5'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- LOGIN -->
+  <section id="login" class="login" hidden>
+    <form id="login-form" class="login-card" autocomplete="on">
+      <div class="brand big"><span class="brand-mark">▲</span> Central Viral</div>
+      <p class="muted">Acesso restrito</p>
+      <label>E-mail
+        <input id="login-email" type="email" required autocomplete="username">
+      </label>
+      <label>Senha
+        <input id="login-password" type="password" required autocomplete="current-password">
+      </label>
+      <button id="login-submit" type="submit" class="btn-gold">Entrar</button>
+      <p id="login-error" class="text-bad" role="alert"></p>
+    </form>
+  </section>
+
+  <!-- APP -->
+  <div id="app" class="layout" hidden>
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">▲</span> Central Viral</div>
+      <nav id="nav" aria-label="Seções"></nav>
+      <div class="sidebar-foot">
+        <div class="user">
+          <div id="user-name" class="user-name"></div>
+          <div id="user-role" class="muted small"></div>
+        </div>
+        <button id="logout" class="btn-ghost" type="button">Sair</button>
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <button id="menu-toggle" class="btn-ghost menu-toggle" type="button" aria-label="Abrir menu">☰</button>
+        <div class="page-heading">
+          <div id="page-group" class="page-group"></div>
+          <h1 id="page-title"></h1>
+        </div>
+        <button id="engine-badge" class="engine-badge" type="button">
+          <span class="dot"></span><span class="label">Motor desconectado</span>
+        </button>
+      </header>
+      <main id="content" class="content" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

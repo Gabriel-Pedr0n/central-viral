@@ -1,0 +1,54 @@
+# Central Viral — contexto do projeto
+
+Você é o engenheiro principal do **Central Viral**, um centro de criação de conteúdo viral para YouTube (vídeos longos e Shorts), Instagram e TikTok. Por enquanto o único usuário sou eu (administrador). No futuro ele pode virar produto vendido por assinatura, então tudo precisa nascer **multiusuário-ready** (tabelas com `user_id`, RLS ligado, papéis `admin`/`membro`), mesmo que hoje só exista eu.
+
+### Objetivo do sistema
+Uma linha de montagem completa:
+1. **Descobrir nichos** em explosão (principalmente gringos, ainda não trazidos pro Brasil).
+2. **Achar vídeos outliers** (que fizeram 2x+ a mediana do próprio canal).
+3. **Caçar temas** dentro de um nicho escolhido.
+4. **Desmontar vídeos de referência** (gancho, retenção, CTA, títulos, thumbs, ritmo de cortes).
+5. **Transformar isso em Fórmulas** (receitas reutilizáveis de canal: formato, roteiro, voz, visual, thumb).
+6. **Produzir** (roteiro → narração → imagens/cenas → montagem → thumb → título/descrição).
+7. **Acompanhar meus canais** (métricas, diagnóstico, próximos passos).
+8. Um assistente de IA, o **Oráculo**, que conversa comigo usando todos esses dados.
+
+### Arquitetura obrigatória (3 camadas)
+1. **Portal web** (frontend) — HTML/CSS/JS puro ou Vite + JS sem framework pesado, publicado no **GitHub Pages**. Tema escuro, dourado (#C9A54C) sobre preto/grafite, títulos em fonte serifada (ex.: Cinzel), corpo em Inter. Layout: barra lateral fixa com seções + área principal com cards.
+2. **Nuvem** — **Supabase**: Auth (e-mail/senha, só eu cadastrado; cadastro público desligado), Postgres com **RLS em todas as tabelas**, Storage (thumbs, áudios, arquivos de fórmula), Edge Functions (chamadas a APIs com chave secreta).
+3. **Motor local** (no meu PC Windows) — app Python (FastAPI) rodando em `http://127.0.0.1:8865`, que faz o trabalho pesado: `yt-dlp`, `ffmpeg`, transcrição, chamadas ao Claude, ElevenLabs, renderização de vídeo. O portal detecta se o motor local está online (`/health`) e mostra um selo "Motor conectado / desconectado".
+
+**Coleta agendada**: um coletor em Python rodando via **GitHub Actions (cron)**, que grava no Supabase usando a `service_role` key guardada em *GitHub Secrets*. Assim os dados atualizam mesmo com o PC desligado.
+
+### Regras de segurança (inegociáveis)
+- O repositório do GitHub Pages pode ser público: **nenhuma chave secreta no frontend**. No navegador só vai a `anon key` do Supabase, protegida por RLS.
+- Chaves (YouTube Data API, Anthropic, ElevenLabs, Pexels, service_role) ficam em: GitHub Secrets (coletor), Supabase Secrets (Edge Functions) ou `.env` local do motor (que está no `.gitignore`).
+- Nenhuma senha de conta Google é pedida ou guardada pelo sistema; upload pro YouTube usa OAuth oficial.
+- O sistema **não** implementa navegador antidetect, troca de fingerprint, rede de contas/AdSense em nome de terceiros nem nada para burlar detecção do YouTube.
+
+### Limites técnicos a respeitar
+- **YouTube Data API v3**: cota de 10.000 unidades/dia. `search.list` custa 100; `channels.list` e `videos.list` custam 1 (até 50 IDs por chamada). Estratégia: usar `search` pouco (descoberta), e acompanhar canais já conhecidos só com `channels.list`/`videos.list` em lote. Registrar a cota gasta por dia numa tabela `api_quota_log`.
+- Tudo que puder ser calculado no banco (mediana, multiplicador, views/dia, crescimento) vira **view SQL ou função Postgres**, não cálculo no navegador.
+
+### Padrões de código
+- Português nas interfaces, inglês nos nomes de tabelas/colunas.
+- Migrações SQL numeradas em `/supabase/migrations`.
+- Estrutura de repositório:
+  ```
+  /portal        → frontend (GitHub Pages)
+  /collector     → coletor Python (GitHub Actions)
+  /engine        → motor local FastAPI (meu PC)
+  /extension     → extensão de navegador "Radar"
+  /skills        → skills do Claude (.md) exportáveis
+  /supabase      → migrations, edge functions, seed
+  /.github/workflows
+  ```
+- Ao terminar cada fase: liste o que foi feito, como testar, e o que eu preciso configurar manualmente (chaves, secrets, deploy).
+
+
+### Estado atual do Supabase (já pronto — não recriar)
+- Projeto: `hsfpmimffnwzvnajkxkm` (região São Paulo)
+- URL: `https://hsfpmimffnwzvnajkxkm.supabase.co`
+- Publishable key (pode ir no frontend): `sb_publishable_yWoZGlSO1VXb65dn5Roqtw_8wJiSBW2`
+- Tabelas existentes com RLS: `profiles` (role admin/membro; meu usuário já é admin), `settings`, `api_quota_log`
+- Cadastro público desligado. A secret key NUNCA vai para o código.

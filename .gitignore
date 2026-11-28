@@ -1,0 +1,37 @@
+# Segredos
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+client_secret*.json
+token*.json
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Motor local: arquivos de trabalho e mídia
+engine/workspace/
+engine/output/
+*.mp4
+*.mp3
+*.wav
+*.m4a
+*.webm
+
+# Supabase CLI
+supabase/.temp/
+supabase/.branches/
+
+# SO / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Claude Code (local)
+.claude/settings.local.json
