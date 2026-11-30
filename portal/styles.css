@@ -396,6 +396,42 @@ a.vv-title:hover { color: var(--gold); }
 .settings-card { max-width: 760px; margin-bottom: 16px; }
 .settings-card .nf-filters { align-items: flex-end; }
 
+/* ---------- Produção ---------- */
+.pd-grow { flex: 1 1 320px; }
+.pd-grow select { width: 100%; }
+.pd-st { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid currentColor; }
+.pd-pendente { color: var(--muted); }
+.pd-gerando, .pd-revisar { color: var(--gold); }
+.pd-pronto { color: var(--ok); }
+.pd-erro { color: var(--bad); }
+.pd-stages { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-top: 6px; }
+.pd-item { padding: 12px 14px; }
+.pd-head { gap: 6px; margin-bottom: 16px; }
+.pd-channels { margin: 12px 0; gap: 8px; }
+.pd-channels summary { cursor: pointer; }
+.pd-stage { gap: 10px; }
+.pd-hooks { display: grid; gap: 6px; }
+.pd-hook { text-align: left; background: var(--bg-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 13.5px; }
+.pd-hook.on, .pd-hook:hover { border-color: var(--gold); }
+.pd-voice { max-width: 320px; }
+.pd-audio { width: 100%; max-width: 480px; }
+.pd-scene { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.pd-scene-media { width: 110px; aspect-ratio: 9/16; background: var(--panel-2); border-radius: 8px; overflow: hidden; }
+.pd-scene-media img, .pd-scene-media video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pd-scene-body { display: grid; gap: 6px; min-width: 0; }
+.pd-scene-body select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font: 13px var(--sans); }
+.pd-scene-body .nf-search { flex: 1 1 200px; padding: 7px 10px; }
+.pd-prompt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-upload { position: relative; overflow: hidden; font-size: 13px; padding: 7px 12px; cursor: pointer; }
+.pd-upload input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.pd-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.pd-attrib { grid-column: 1 / -1; color: var(--muted); }
+.pd-result { display: grid; gap: 3px; font-size: 11px; }
+.pd-result img { width: 100%; aspect-ratio: 9/16; object-fit: cover; border-radius: 6px; background: var(--panel-2); }
+.pd-lic { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-use { padding: 4px 6px; font-size: 12px; }
+.pd-video, .pd-thumb { width: 270px; max-width: 100%; aspect-ratio: 9/16; border-radius: 10px; background: #000; display: block; object-fit: cover; }
+
 /* ---------- Fórmulas ---------- */
 .fm-active-bar { margin-bottom: 14px; }
 .fm-card.fm-active { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }

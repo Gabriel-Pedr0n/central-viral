@@ -11,6 +11,7 @@ import {
   SYSTEM_DESMONTAR,
 } from "./desmontar.ts";
 import { FORMULA_FEATURES, FORMULA_SCHEMA, type FormulaFeature, prepareFormula, SYSTEM_FORMULA } from "./formulas.ts";
+import { prepareProducao, PRODUCAO_FEATURES, PRODUCAO_SCHEMAS, type ProducaoFeature, SYSTEM_PRODUCAO } from "./producao.ts";
 
 const MODEL = "claude-sonnet-5-5";
 const PROMPT_VERSION = "v1";
@@ -38,7 +39,7 @@ class HttpError extends Error {
 }
 
 // ---------------- parâmetros (whitelist) ----------------
-type Feature = "cacar_tema" | "dobra_nicho" | DesmontarFeature | FormulaFeature;
+type Feature = "cacar_tema" | "dobra_nicho" | DesmontarFeature | FormulaFeature | ProducaoFeature;
 interface Params {
   mode: "nicho" | "canal";
   category: string | null;
@@ -301,6 +302,13 @@ Deno.serve(async (req) => {
       inputHash = await sha256(JSON.stringify({ feature, key: prep.key, PROMPT_VERSION, MODEL }));
       sampleSize = 1;
       request = { system: SYSTEM_FORMULA, content: prep.content, schema: FORMULA_SCHEMA };
+    } else if (typeof body.feature === "string" && PRODUCAO_FEATURES.has(body.feature)) {
+      feature = body.feature as ProducaoFeature;
+      const prep = await prepareProducao(feature as ProducaoFeature, body.payload, userDb);
+      params = prep.params;
+      inputHash = await sha256(JSON.stringify({ feature, key: prep.key, PROMPT_VERSION, MODEL }));
+      sampleSize = 1;
+      request = { system: SYSTEM_PRODUCAO, content: prep.content, schema: PRODUCAO_SCHEMAS[feature as ProducaoFeature] };
     } else {
       const parsed = parseBody(body);
       feature = parsed.feature;

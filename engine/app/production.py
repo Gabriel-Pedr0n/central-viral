@@ -1,0 +1,157 @@
+"""Produção de Shorts: narração (ElevenLabs), mídia das cenas (Pixabay/Wikimedia → baixada → Storage), montagem e thumb.
+Tudo é feito com o JWT do usuário; os arquivos ficam no bucket privado `producoes/<user_id>/<produção>/`."""
+from __future__ import annotations
+
+import mimetypes
+import shutil
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from . import media, render, tts
+from .config import ENGINE_DIR, WORKSPACE
+from .supa import UserSupabase
+
+EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="producao")
+MUSIC_DIR = ENGINE_DIR / "musicas"
+MUSIC_EXT = {".mp3", ".wav", ".m4a", ".ogg", ".flac"}
+
+
+def _base(supa: UserSupabase, pid: int) -> str:
+    return f"{supa.user_id()}/{pid}"
+
+
+def full_text(pr: dict) -> str:
+    s = pr.get("script") or {}
+    return f"{(s.get('gancho_escolhido') or '').strip()} {(s.get('narracao') or '').strip()}".strip()
+
+
+# ---------- narração ----------
+def narrate(supa: UserSupabase, pid: int, voice_id: str) -> dict:
+    pr = supa.get_production(pid)
+    text = full_text(pr)
+    if not text or (pr["stage_status"].get("roteiro") != "pronto"):
+        raise ValueError("aprove o roteiro antes de narrar")
+    supa.set_stage(pid, "narracao", "gerando")
+    try:
+        audio, words, dur = tts.synthesize(text, voice_id)
+        path = f"{_base(supa, pid)}/narracao.mp3"
+        supa.upload(path, audio, "audio/mpeg")
+        nar = {"path": path, "duration_s": dur, "words": words, "voice_id": voice_id, "chars": len(text)}
+        supa.set_stage(pid, "narracao", "pronto",
+                       extra={"narration": nar, "tts_chars": (pr.get("tts_chars") or 0) + len(text)})
+        return {"duration_s": dur, "chars": len(text), "words": len(words)}
+    except Exception as e:
+        supa.set_stage(pid, "narracao", "erro", str(e))
+        raise
+
+
+# ---------- mídia das cenas ----------
+def _credits(scenes: list[dict]) -> list[dict]:
+    out, seen = [], set()
+    for s in scenes:
+        m = s.get("media") or {}
+        if m.get("provider") in ("pixabay", "wikimedia") and m.get("credit") and m["credit"] not in seen:
+            seen.add(m["credit"])
+            out.append({"provider": m["provider"], "credit": m["credit"], "license": m.get("license"),
+                        "page_url": m.get("page_url"), "attribution_required": m.get("attribution_required", False)})
+    return out
+
+
+def use_media(supa: UserSupabase, pid: int, idx: int, item: dict) -> dict:
+    """Baixa o arquivo da base (nunca usamos a URL dela no vídeo) e grava no Storage."""
+    pr = supa.get_production(pid)
+    scenes = pr.get("scenes") or []
+    if not (0 <= idx < len(scenes)):
+        raise ValueError("cena inválida")
+    tmp = Path(tempfile.mkdtemp(dir=WORKSPACE))
+    try:
+        ext = ".mp4" if item.get("kind") == "video" else (Path(item["download_url"].split("?")[0]).suffix.lower() or ".jpg")
+        f = media.download(item, tmp / f"m{ext}")
+        path = f"{_base(supa, pid)}/cena_{idx:02d}{ext}"
+        supa.upload(path, f.read_bytes(), mimetypes.guess_type(f.name)[0] or "application/octet-stream")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    scenes[idx]["media"] = {
+        "path": path, "kind": item.get("kind", "image"), "provider": item.get("provider"),
+        "license": item.get("license"), "author": item.get("author"), "page_url": item.get("page_url"),
+        "credit": item.get("credit"), "attribution_required": item.get("attribution_required", False),
+    }
+    done = all((s.get("media") or {}).get("path") for s in scenes)
+    st = {**pr["stage_status"], "visual": "pronto" if done else "pendente"}
+    supa.update_production(pid, {"scenes": scenes, "credits": _credits(scenes), "stage_status": st})
+    return scenes[idx]["media"]
+
+
+def list_music() -> list[str]:
+    MUSIC_DIR.mkdir(exist_ok=True)
+    return sorted(p.name for p in MUSIC_DIR.iterdir() if p.suffix.lower() in MUSIC_EXT)
+
+
+# ---------- montagem ----------
+def start_render(supa: UserSupabase, pid: int, music: dict | None, volume_db: float) -> None:
+    pr = supa.get_production(pid)
+    st = pr["stage_status"]
+    if st.get("narracao") != "pronto" or st.get("visual") != "pronto":
+        raise ValueError("narração e visual precisam estar prontos")
+    if music and music.get("source") == "pasta" and music.get("name") not in list_music():
+        raise ValueError("música não encontrada em engine/musicas")
+    supa.set_stage(pid, "montagem", "gerando")
+    EXECUTOR.submit(_render_job, supa, pid, music, volume_db)
+
+
+def _render_job(supa: UserSupabase, pid: int, music: dict | None, volume_db: float) -> None:
+    tmp = Path(tempfile.mkdtemp(dir=WORKSPACE))
+    try:
+        pr = supa.get_production(pid)
+        nar = pr["narration"]
+        (tmp / "narracao.mp3").write_bytes(supa.download(nar["path"]))
+        scenes = []
+        for i, s in enumerate(pr["scenes"]):
+            m = s["media"]
+            f = tmp / f"src_{i:02d}{Path(m['path']).suffix}"
+            f.write_bytes(supa.download(m["path"]))
+            scenes.append({"file": f, "kind": m["kind"], "frase": s.get("frase")})
+        mfile = None
+        if music and music.get("source") == "pasta":
+            mfile = tmp / ("musica" + Path(music["name"]).suffix)
+            shutil.copy(MUSIC_DIR / music["name"], mfile)
+        elif music and music.get("source") == "upload":
+            mfile = tmp / ("musica" + Path(music["path"]).suffix)
+            mfile.write_bytes(supa.download(music["path"]))
+        out = tmp / "final.mp4"
+        info = render.assemble(tmp, scenes, tmp / "narracao.mp3", nar["words"], nar["duration_s"], mfile, volume_db, out)
+        path = f"{_base(supa, pid)}/final.mp4"
+        supa.upload(path, out.read_bytes(), "video/mp4")
+        supa.set_stage(pid, "montagem", "pronto", extra={
+            "render": {"path": path, **info},
+            "music": music and {**music, "volume_db": volume_db},
+        })
+    except Exception as e:  # noqa: BLE001
+        try:
+            supa.set_stage(pid, "montagem", "erro", str(e) or e.__class__.__name__)
+        except Exception:  # noqa: BLE001
+            pass
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+# ---------- thumb ----------
+def make_thumb(supa: UserSupabase, pid: int, scene_idx: int, text: str) -> str:
+    pr = supa.get_production(pid)
+    rd = pr.get("render") or {}
+    if not rd.get("path"):
+        raise ValueError("monte o vídeo antes da thumb")
+    times = rd.get("scene_times") or [[0, 1]]
+    st, en = times[min(max(scene_idx, 0), len(times) - 1)]
+    tmp = Path(tempfile.mkdtemp(dir=WORKSPACE))
+    try:
+        (tmp / "final.mp4").write_bytes(supa.download(rd["path"]))
+        render.thumbnail(tmp / "final.mp4", (st + en) / 2, text, tmp / "thumb.jpg", tmp)
+        path = f"{_base(supa, pid)}/thumb.jpg"
+        supa.upload(path, (tmp / "thumb.jpg").read_bytes(), "image/jpeg")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    pub = {**(pr.get("publish") or {}), "thumb_path": path, "texto_thumb": text}
+    supa.update_production(pid, {"publish": pub})
+    return path

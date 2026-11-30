@@ -41,6 +41,46 @@ class UserSupabase:
                          headers={"Prefer": "return=minimal"}, timeout=30)
         self._check(r)
 
+    # ---------- usuário / produções ----------
+    def user_id(self) -> str:
+        r = self.s.get(f"{SUPABASE_URL}/auth/v1/user", timeout=30)
+        self._check(r)
+        return r.json()["id"]
+
+    def get_production(self, pid: int) -> dict:
+        r = self.s.get(f"{self.rest}/productions", params={"id": f"eq.{pid}", "select": "*"}, timeout=30)
+        self._check(r)
+        rows = r.json()
+        if not rows:
+            raise SupabaseError(404, "produção não encontrada")
+        return rows[0]
+
+    def update_production(self, pid: int, data: dict) -> None:
+        r = self.s.patch(f"{self.rest}/productions", params={"id": f"eq.{pid}"}, json=data,
+                         headers={"Prefer": "return=minimal"}, timeout=30)
+        self._check(r)
+
+    def set_stage(self, pid: int, stage: str, status: str, error: str | None = None, extra: dict | None = None) -> None:
+        pr = self.get_production(pid)
+        st = {**pr["stage_status"], stage: status}
+        er = {**pr["stage_error"]}
+        if error:
+            er[stage] = error[:400]
+        else:
+            er.pop(stage, None)
+        self.update_production(pid, {"stage_status": st, "stage_error": er, **(extra or {})})
+
+    # ---------- Storage (bucket privado producoes, pasta do usuário) ----------
+    def upload(self, path: str, data: bytes, content_type: str) -> None:
+        r = self.s.post(f"{SUPABASE_URL}/storage/v1/object/producoes/{path}", data=data,
+                        headers={"Content-Type": content_type, "x-upsert": "true"}, timeout=300)
+        self._check(r)
+
+    def download(self, path: str) -> bytes:
+        r = self.s.get(f"{SUPABASE_URL}/storage/v1/object/authenticated/producoes/{path}", timeout=300)
+        self._check(r)
+        return r.content
+
     def call_ai(self, feature: str, payload: dict) -> dict:
         """Edge Function ai: mesma trava de gasto, cache e registro de custo do portal."""
         r = self.s.post(f"{SUPABASE_URL}/functions/v1/ai", json={"feature": feature, "payload": payload}, timeout=300)

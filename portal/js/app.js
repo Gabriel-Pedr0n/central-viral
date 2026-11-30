@@ -12,6 +12,7 @@ import { renderNicheCalc } from "./pages/niche-calc.js";
 import { renderSettings, currentMonthUsage, aiLimits } from "./pages/settings.js";
 import { renderBreakdown } from "./pages/breakdown.js";
 import { renderFormulas } from "./pages/formulas.js";
+import { renderProduction } from "./pages/production.js";
 
 // Seções com tela própria; as demais mostram "em breve".
 const PAGES = {
@@ -24,6 +25,7 @@ const PAGES = {
   "configuracoes": renderSettings,
   "desmontar-video": renderBreakdown,
   "formulas": renderFormulas,
+  "producao": renderProduction,
 };
 
 const todayPT = () =>

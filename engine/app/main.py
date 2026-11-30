@@ -1,5 +1,6 @@
 """Motor local do Central Viral (FastAPI) — http://127.0.0.1:8865"""
 import importlib.util
+import os
 import platform
 import shutil
 import time
@@ -10,9 +11,9 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import __version__, breakdown
+from . import __version__, breakdown, media, production, tts
 from .config import ALLOWED_ORIGINS
-from .supa import SupabaseError
+from .supa import SupabaseError, UserSupabase
 
 STARTED_AT = time.time()
 
@@ -49,7 +50,9 @@ def health():
             "ffmpeg": _tool_available("ffmpeg"),
             "yt_dlp": _tool_available("yt-dlp", "yt_dlp"),
         },
-        "features": ["desmontar"],
+        "features": ["desmontar", "producao"],
+        "keys": {"elevenlabs": bool(os.getenv("ELEVENLABS_API_KEY", "").strip()),
+                 "pixabay": bool(os.getenv("PIXABAY_API_KEY", "").strip())},
     }
 
 
@@ -85,3 +88,81 @@ def desmontar_status(bid: int):
     if not job:
         raise HTTPException(404, "desmonte não encontrado neste motor")
     return job
+
+
+# ======================= Produção (Shorts) =======================
+def _errors(fn):
+    """Converte erros conhecidos em HTTP com mensagem em português."""
+    try:
+        return fn()
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    except SupabaseError as e:
+        raise HTTPException(401 if e.status in (401, 403) else 502, f"Supabase: {e}") from e
+    except (tts.TTSError, media.MediaError) as e:
+        raise HTTPException(502, str(e)) from e
+
+
+@app.get("/vozes")
+def vozes(authorization: str | None = Header(default=None)):
+    _jwt(authorization)
+    return _errors(lambda: {"voices": tts.list_voices()})
+
+
+class NarracaoIn(BaseModel):
+    voice_id: str = Field(pattern=r"^[A-Za-z0-9]{10,40}$")
+
+
+@app.post("/producao/{pid}/narracao")
+def narracao(pid: int, body: NarracaoIn, authorization: str | None = Header(default=None)):
+    supa = UserSupabase(_jwt(authorization))
+    return _errors(lambda: production.narrate(supa, pid, body.voice_id))
+
+
+@app.get("/midia/buscar")
+def midia_buscar(provider: Literal["pixabay", "wikimedia"], q: str, kind: Literal["image", "video"] = "image",
+                 authorization: str | None = Header(default=None)):
+    _jwt(authorization)
+    if not 2 <= len(q.strip()) <= 100:
+        raise HTTPException(400, "busca de 2 a 100 caracteres")
+    return _errors(lambda: media.search(provider, q, kind))
+
+
+class MidiaIn(BaseModel):
+    item: dict
+
+
+@app.post("/producao/{pid}/cena/{idx}/midia")
+def cena_midia(pid: int, idx: int, body: MidiaIn, authorization: str | None = Header(default=None)):
+    supa = UserSupabase(_jwt(authorization))
+    if body.item.get("provider") not in media.PROVIDERS:
+        raise HTTPException(400, "base de mídia inválida")
+    return _errors(lambda: production.use_media(supa, pid, idx, body.item))
+
+
+@app.get("/musicas")
+def musicas():
+    return {"files": production.list_music()}
+
+
+class MontarIn(BaseModel):
+    music: dict | None = None
+    volume_db: float = Field(default=-18, ge=-40, le=0)
+
+
+@app.post("/producao/{pid}/montar")
+def montar(pid: int, body: MontarIn, authorization: str | None = Header(default=None)):
+    supa = UserSupabase(_jwt(authorization))
+    _errors(lambda: production.start_render(supa, pid, body.music, body.volume_db))
+    return {"ok": True}
+
+
+class ThumbIn(BaseModel):
+    scene_idx: int = Field(ge=0, le=200)
+    text: str = Field(min_length=1, max_length=60)
+
+
+@app.post("/producao/{pid}/thumb")
+def thumb(pid: int, body: ThumbIn, authorization: str | None = Header(default=None)):
+    supa = UserSupabase(_jwt(authorization))
+    return _errors(lambda: {"path": production.make_thumb(supa, pid, body.scene_idx, body.text)})
