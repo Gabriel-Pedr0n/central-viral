@@ -38,20 +38,51 @@ def scene_times(scenes: list[dict], words: list[dict], total: float) -> list[tup
     return out
 
 
-def _segment(src: Path, kind: str, dur: float, out: Path, cwd: Path) -> None:
+def probe(path: Path) -> dict:
+    """Duração, tamanho e se tem áudio (ffprobe)."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration",
+                        "-of", "json", str(path)], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    import json
+    d = json.loads(r.stdout or "{}")
+    v = next((s for s in d.get("streams", []) if s.get("codec_type") == "video"), {})
+    return {"duration": float((d.get("format") or {}).get("duration") or 0), "width": v.get("width"), "height": v.get("height"),
+            "has_audio": any(s.get("codec_type") == "audio" for s in d.get("streams", []))}
+
+
+AUDIO_OUT = ["-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2"]
+
+
+def _segment(src: Path, kind: str, dur: float, out: Path, cwd: Path, fit: str = "hold", keep_audio: bool = False) -> None:
+    """Gera um trecho 1080×1920 com áudio (silêncio, ou o do clipe se keep_audio).
+    Clipes: recorte no centro (nunca deformar); mais curto que a fala → 'hold' (segura o último quadro) ou 'loop';
+    mais longo → corta no tempo da fala."""
     frames = max(1, int(round(dur * FPS)))
     fade = f"fade=t=in:st=0:d={FADE},fade=t=out:st={max(dur - FADE, 0):.3f}:d={FADE}"
+    cover = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
+    silence = ["-f", "lavfi", "-t", f"{dur:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
     if kind == "video":
-        _ff(["-stream_loop", "-1", "-i", src.name, "-t", f"{dur:.3f}", "-an",
-             "-vf", f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},{fade},format=yuv420p",
-             "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", out.name], cwd)
+        info = probe(cwd / src.name)
+        short = info["duration"] + 0.05 < dur
+        inp = (["-stream_loop", "-1"] if short and fit == "loop" else []) + ["-i", src.name]
+        vf = f"{cover},fps={FPS}"
+        if short and fit != "loop":
+            vf += f",tpad=stop_mode=clone:stop_duration={dur - info['duration'] + 0.1:.3f}"
+        vf += f",{fade},format=yuv420p"
+        if keep_audio and info["has_audio"]:
+            audio = ["-af", f"apad,atrim=0:{dur:.3f}", "-map", "0:v", "-map", "0:a"]
+            _ff([*inp, "-t", f"{dur:.3f}", "-vf", vf, *audio,
+                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", *AUDIO_OUT, out.name], cwd)
+        else:
+            _ff([*inp, *silence, "-t", f"{dur:.3f}", "-vf", vf, "-map", "0:v", "-map", "1:a",
+                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", *AUDIO_OUT, "-shortest", out.name], cwd)
     else:
         sw, sh = int(W * 1.15), int(H * 1.15)
-        _ff(["-loop", "1", "-i", src.name, "-t", f"{dur:.3f}",
+        _ff(["-loop", "1", "-i", src.name, *silence, "-t", f"{dur:.3f}",
              "-vf", (f"scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},"
                      f"zoompan=z='min(zoom+0.0009,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={W}x{H}:fps={FPS},"
                      f"{fade},format=yuv420p"),
-             "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", out.name], cwd)
+             "-map", "0:v", "-map", "1:a",
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", *AUDIO_OUT, out.name], cwd)
 
 
 def _ass_time(t: float) -> str:
@@ -97,19 +128,21 @@ def assemble(workdir: Path, scenes: list[dict], narration: Path, words: list[dic
     seg_list = []
     for i, (sc, (st, en)) in enumerate(zip(scenes, times)):
         seg = workdir / f"seg_{i:03d}.mp4"
-        _segment(sc["file"], sc["kind"], en - st, seg, workdir)
+        _segment(sc["file"], sc["kind"], en - st, seg, workdir, sc.get("fit", "hold"), sc.get("keep_audio", False))
         seg_list.append(f"file '{seg.name}'")
     (workdir / "lista.txt").write_text("\n".join(seg_list) + "\n", encoding="utf-8")
     write_ass(words, workdir / "legenda.ass")
 
+    # [0:a] = áudio dos trechos (silêncio, ou o som dos clipes com "manter áudio"), mixado baixo sob a narração
     args = ["-f", "concat", "-safe", "0", "-i", "lista.txt", "-i", narration.name]
+    beds = "[0:a]volume=0.35[c]"
     if music:
         args += ["-stream_loop", "-1", "-i", music.name]
-        fc = (f"[0:v]subtitles=legenda.ass[v];"
+        fc = (f"[0:v]subtitles=legenda.ass[v];{beds};"
               f"[2:a]volume={music_db}dB[m0];[m0][1:a]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=400[m];"
-              f"[1:a][m]amix=inputs=2:duration=first:normalize=0[a]")
+              f"[1:a][c][m]amix=inputs=3:duration=first:normalize=0[a]")
     else:
-        fc = "[0:v]subtitles=legenda.ass[v];[1:a]anull[a]"
+        fc = f"[0:v]subtitles=legenda.ass[v];{beds};[1:a][c]amix=inputs=2:duration=first:normalize=0[a]"
     args += ["-filter_complex", fc, "-map", "[v]", "-map", "[a]", "-t", f"{duration:.3f}",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p", "-r", str(FPS),
              "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out.name]

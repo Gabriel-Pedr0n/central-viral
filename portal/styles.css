@@ -432,6 +432,30 @@ a.vv-title:hover { color: var(--gold); }
 .pd-use { padding: 4px 6px; font-size: 12px; }
 .pd-video, .pd-thumb { width: 270px; max-width: 100%; aspect-ratio: 9/16; border-radius: 10px; background: #000; display: block; object-fit: cover; }
 
+/* ---------- Produção: Visual por upload ---------- */
+.pd-visual-top { display: grid; gap: 10px; }
+.pd-gate { padding: 10px 12px; border: 1px solid var(--bad); border-radius: 10px; background: rgba(217,103,95,0.06); }
+.pd-gate.ok { border-color: var(--ok); background: rgba(95,191,127,0.06); }
+.pd-chip { display: inline-grid; place-items: center; min-width: 22px; height: 22px; margin: 2px; border-radius: 6px; font-size: 11px; }
+.pd-chip.ok { background: rgba(95,191,127,0.15); }
+.pd-chip.empty { background: rgba(217,103,95,0.2); color: var(--bad); font-weight: 700; }
+.pd-missing { border-left: 3px solid var(--bad); padding-left: 9px; }
+.pd-scene-media.empty { display: grid; place-items: center; color: var(--muted); font-size: 12px; border: 1px dashed var(--line); }
+.pd-prompt-box { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+.pd-prompt-box .bd-pre { flex: 1 1 260px; max-height: 140px; overflow: auto; }
+.pd-attach { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pd-drop { flex: 1 1 240px; border: 1px dashed var(--gold); border-radius: 8px; padding: 10px; text-align: center; font-size: 13px; color: var(--gold); cursor: pointer; }
+.pd-drop.over, .pd-drop:hover { background: var(--gold-dim); }
+.pd-clip-opts { display: grid; gap: 6px; }
+.pd-clip-opts select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: 12.5px var(--sans); }
+.pd-warn { color: #e8833a; }
+.pd-batch { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.pd-batch-row { display: grid; grid-template-columns: minmax(0, 1fr) 54px minmax(0, 1fr); gap: 10px; align-items: center; border-top: 1px solid var(--line); padding-top: 6px; }
+.pd-batch-row img, .pd-batch-row video { width: 54px; aspect-ratio: 9/16; object-fit: cover; border-radius: 4px; background: #000; }
+.pd-approve { display: grid; gap: 8px; justify-items: start; }
+.pd-confirm { gap: 8px; width: 100%; }
+.pd-search { display: grid; gap: 6px; margin-top: 6px; }
+
 /* ---------- Fórmulas ---------- */
 .fm-active-bar { margin-bottom: 14px; }
 .fm-card.fm-active { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }

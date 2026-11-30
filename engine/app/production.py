@@ -111,7 +111,8 @@ def _render_job(supa: UserSupabase, pid: int, music: dict | None, volume_db: flo
             m = s["media"]
             f = tmp / f"src_{i:02d}{Path(m['path']).suffix}"
             f.write_bytes(supa.download(m["path"]))
-            scenes.append({"file": f, "kind": m["kind"], "frase": s.get("frase")})
+            scenes.append({"file": f, "kind": m["kind"], "frase": s.get("frase"),
+                           "fit": s.get("fit") or "hold", "keep_audio": bool(s.get("keep_audio"))})
         mfile = None
         if music and music.get("source") == "pasta":
             mfile = tmp / ("musica" + Path(music["name"]).suffix)
@@ -160,3 +161,51 @@ def make_thumb(supa: UserSupabase, pid: int, scene_idx: int, text: str) -> str:
     pub = {**(pr.get("publish") or {}), "thumb_path": path, "texto_thumb": text}
     supa.update_production(pid, {"publish": pub})
     return path
+
+
+# ---------- aprovação: narra (agora sim gasta créditos) e monta ----------
+DIVERGENCE = 0.30  # cena de clipe com duração real >30% diferente da estimada pausa a montagem
+
+
+def start_approve(supa: UserSupabase, pid: int, voice_id: str, music: dict | None, volume_db: float) -> None:
+    pr = supa.get_production(pid)
+    if pr["stage_status"].get("roteiro") != "pronto":
+        raise ValueError("aprove o roteiro antes")
+    scenes = pr.get("scenes") or []
+    missing = [s["idx"] + 1 for s in scenes if not (s.get("media") or {}).get("path")]
+    if not scenes or missing:
+        raise ValueError(f"cenas sem arquivo: {missing}")
+    supa.set_stage(pid, "montagem", "gerando")
+    EXECUTOR.submit(_approve_job, supa, pid, voice_id, music, volume_db)
+
+
+def _approve_job(supa: UserSupabase, pid: int, voice_id: str, music: dict | None, volume_db: float) -> None:
+    try:
+        info = narrate(supa, pid, voice_id)
+        pr = supa.get_production(pid)
+        # ritmo real desta voz → próximas estimativas de duração ficam melhores
+        if pr.get("channel_id") and info["duration_s"]:
+            wpm = round(info["words"] / (info["duration_s"] / 60), 1)
+            if 60 <= wpm <= 260:
+                supa.s.patch(f"{supa.rest}/my_channels", params={"id": f"eq.{pr['channel_id']}"},
+                             json={"measured_wpm": wpm}, headers={"Prefer": "return=minimal"}, timeout=30)
+        nar = pr["narration"]
+        times = render.scene_times(pr["scenes"], nar["words"], nar["duration_s"])
+        off = []
+        for s, (st, en) in zip(pr["scenes"], times):
+            est = s.get("dur_est")
+            if (s.get("media") or {}).get("kind") == "video" and est:
+                real = en - st
+                if abs(real - est) / est > DIVERGENCE:
+                    off.append(f"cena {s['idx'] + 1}: estimada {est:.1f}s, real {real:.1f}s")
+        if off:
+            supa.set_stage(pid, "montagem", "revisar",
+                           "a narração ficou bem diferente do estimado em cenas de clipe; revise e clique em Montar: " + "; ".join(off))
+            return
+    except Exception as e:  # noqa: BLE001
+        try:
+            supa.set_stage(pid, "montagem", "erro", f"narração falhou: {e}")
+        except Exception:  # noqa: BLE001
+            pass
+        return
+    _render_job(supa, pid, music, volume_db)

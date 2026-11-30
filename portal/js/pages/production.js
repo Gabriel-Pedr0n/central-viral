@@ -1,11 +1,13 @@
-// Produção de Shorts 9:16: ideia salva + fórmula → roteiro → narração → visual → montagem → publicação.
+// Produção de Shorts 9:16: ideia salva + fórmula → roteiro → visual (upload) → aprovar → narração + montagem → publicação.
 import { supabase } from "../supabase.js";
 import { h, fill, fmtUsd, fmtInt, timeAgo } from "../dom.js";
 import { engineRequest, onEngineChange } from "../engine.js";
 import { callAIPayload } from "../ai.js";
+import { approvalGate, MODES, stageVisual as stageVisualNew } from "./production-visual.js";
 
+// Ordem: Roteiro → Visual → (aprovar) → Narração + Montagem → Publicação
 const STAGES = [
-  ["roteiro", "1 · Roteiro"], ["narracao", "2 · Narração"], ["visual", "3 · Visual"],
+  ["roteiro", "1 · Roteiro"], ["visual", "2 · Visual"], ["narracao", "3 · Narração"],
   ["montagem", "4 · Montagem"], ["publicacao", "5 · Publicação"],
 ];
 const ST_LABEL = { pendente: "Pendente", gerando: "Gerando…", revisar: "Revisar", pronto: "Pronto", erro: "Erro" };
@@ -42,6 +44,9 @@ async function renderList(main) {
   const formSel = h("select", { "aria-label": "Fórmula" }, (forms || []).map((f) => opt(f.id, `${f.name} (${f.kind === "shorts" ? "Shorts" : "Longo"})${f.id === activeId ? " · em uso" : ""}`)));
   if (activeId) formSel.value = String(activeId);
   const chanSel = h("select", { "aria-label": "Canal" }, opt("", "Sem canal"), (chans || []).map((c) => opt(c.id, `${c.name}${c.eleven_voice_name ? ` · voz ${c.eleven_voice_name}` : ""}`)));
+  const modeSel = h("select", { "aria-label": "Modo visual" }, Object.entries(MODES).map(([k, l]) => opt(k, l)));
+  const chanOf = () => (chans || []).find((c) => String(c.id) === chanSel.value);
+  chanSel.addEventListener("change", () => { modeSel.value = chanOf()?.default_visual_mode || "imagens"; });
   const btn = h("button", { class: "btn-gold", type: "button" }, "Criar produção");
   const m = msgBox();
   btn.addEventListener("click", async () => {
@@ -50,6 +55,7 @@ async function renderList(main) {
     const { data, error } = await supabase.from("productions").insert({
       user_id: ctx.session.user.id, idea_id: idea.id, formula_id: Number(formSel.value) || null,
       channel_id: Number(chanSel.value) || null, title: idea.title.slice(0, 300),
+      visual_mode: modeSel.value, style_block: chanOf()?.default_style_block || null,
     }).select("id").single();
     if (error) { setMsg(m, error.message, true); return; }
     location.hash = `#/producao?id=${data.id}`;
@@ -62,7 +68,8 @@ async function renderList(main) {
       h("div", { class: "nf-filters" },
         h("label", { class: "nf-select pd-grow" }, h("span", {}, "Ideia"), ideaSel),
         h("label", { class: "nf-select" }, h("span", {}, "Fórmula"), formSel),
-        h("label", { class: "nf-select" }, h("span", {}, "Canal (voz)"), chanSel)),
+        h("label", { class: "nf-select" }, h("span", {}, "Canal (voz)"), chanSel),
+        h("label", { class: "nf-select" }, h("span", {}, "Modo visual"), modeSel)),
       h("div", { class: "ai-actions" }, btn), m),
     channelsCard(chans || []),
     h("h2", { class: "ai-group-title" }, "Produções"),
@@ -80,6 +87,8 @@ function channelsCard(chans) {
   const voiceSel = h("select", { "aria-label": "Voz" }, h("option", { value: "" }, "Carregue as vozes do ElevenLabs…"));
   const load = h("button", { class: "btn-ghost", type: "button" }, "Carregar vozes");
   const save = h("button", { class: "btn-gold", type: "button" }, "Salvar canal");
+  const mode = h("select", { "aria-label": "Modo visual padrão" }, Object.entries(MODES).map(([k, l]) => h("option", { value: k }, `Padrão: ${l}`)));
+  const style = h("textarea", { class: "si-note", rows: 2, maxlength: 3000, placeholder: "Bloco de estilo padrão do canal (estilo visual, personagem fixo…)" });
   const m = msgBox();
   let voices = [];
   load.addEventListener("click", async () => {
@@ -94,14 +103,16 @@ function channelsCard(chans) {
     const v = voices.find((x) => x.voice_id === voiceSel.value);
     const { error } = await supabase.from("my_channels").insert({
       user_id: ctx.session.user.id, name: name.value.trim(), eleven_voice_id: v?.voice_id || null, eleven_voice_name: v?.name || null,
+      default_visual_mode: mode.value, default_style_block: style.value.trim() || null,
     });
     if (error) { setMsg(m, error.message, true); return; }
     renderList(document.getElementById("content"));
   });
   return h("details", { class: "card pd-channels" },
     h("summary", { class: "card-label" }, `Meus canais e vozes (${chans.length})`),
-    chans.length ? h("ul", { class: "ai-list" }, chans.map((c) => h("li", {}, h("strong", {}, c.name), ` · voz: ${c.eleven_voice_name || "nenhuma"}`))) : null,
-    h("div", { class: "nf-filters" }, name, voiceSel, load, save), m);
+    chans.length ? h("ul", { class: "ai-list" }, chans.map((c) => h("li", {}, h("strong", {}, c.name),
+      ` · voz: ${c.eleven_voice_name || "nenhuma"} · modo: ${MODES[c.default_visual_mode] || "Imagens"}${c.measured_wpm ? ` · ${c.measured_wpm} palavras/min` : ""}`))) : null,
+    h("div", { class: "nf-filters" }, name, voiceSel, load, mode), style, h("div", { class: "ai-actions" }, save), m);
 }
 
 // ======================= detalhe =======================
@@ -114,8 +125,18 @@ async function renderDetail(main, pid) {
     pr.channel_id ? supabase.from("my_channels").select("*").eq("id", pr.channel_id).maybeSingle() : { data: null },
   ]);
   const st = pr.stage_status;
+  const env = {
+    pr, channel, uid: ctx.session.user.id, signed, online, engine, stageCard, searchRow,
+    reload: () => reload(pr.id),
+  };
   const sections = [
-    stageRoteiro(pr), stageNarracao(pr, channel), stageVisual(pr), await stageMontagem(pr), await stagePublicacao(pr),
+    stageRoteiro(pr),
+    stageVisualNew(env),
+    pr.stage_status.roteiro === "pronto" && h("section", { class: "card bd-section pd-stage" },
+      h("h2", { class: "ai-group-title" }, "Aprovar e montar"),
+      h("p", { class: "small muted" }, "A narração (créditos do ElevenLabs) só é gerada depois desta aprovação, junto com a montagem."),
+      approvalGate(env)),
+    stageNarracao(pr), await stageMontagem(pr), await stagePublicacao(pr),
   ];
   fill(main,
     h("a", { class: "link-gold small bd-back", href: "#/producao" }, "← Produções"),
@@ -184,51 +205,31 @@ function stageRoteiro(pr) {
     h("div", { class: "ai-actions" }, approve, count, gen), m);
 }
 
-// ---------- 2. Narração ----------
-function stageNarracao(pr, channel) {
-  const m = msgBox();
-  const voice = h("input", { class: "nf-search pd-voice", placeholder: "voice_id do ElevenLabs", value: channel?.eleven_voice_id || "" });
-  const btn = h("button", { class: "btn-gold", type: "button" }, pr.narration ? "Narrar de novo" : "Gerar narração");
-  btn.disabled = pr.stage_status.roteiro !== "pronto" || !online;
-  btn.addEventListener("click", async () => {
-    if (!/^[A-Za-z0-9]{10,40}$/.test(voice.value.trim())) { setMsg(m, "Informe a voz (salve uma no canal ou cole o voice_id).", true); return; }
-    btn.disabled = true; setMsg(m, "Narrando com ElevenLabs (eleven_multilingual_v2)…");
-    try { await engine(`/producao/${pr.id}/narracao`, { method: "POST", body: { voice_id: voice.value.trim() } }); reload(pr.id); }
-    catch (e) { setMsg(m, e.message, true); btn.disabled = false; }
-  });
+// ---------- 3. Narração (gerada pela aprovação) ----------
+function stageNarracao(pr) {
   const player = h("div");
   if (pr.narration?.path) signed(pr.narration.path).then((u) => u && fill(player, h("audio", { controls: true, src: u, class: "pd-audio" })));
-  return stageCard("narracao", "2 · Narração", pr,
-    pr.stage_status.roteiro !== "pronto" && h("p", { class: "muted small" }, "Aprove o roteiro primeiro."),
-    h("div", { class: "nf-filters" }, voice, btn),
+  const busy = Object.values(pr.stage_status).includes("gerando");
+  const undo = pr.visual_approved_at && !busy && h("button", { class: "btn-ghost bd-copy", type: "button" }, "Desfazer aprovação (voltar a editar o visual)");
+  undo && undo.addEventListener("click", async () => {
+    await patch(pr.id, { visual_approved_at: null, stage_status: { ...pr.stage_status, visual: "revisar" } });
+    reload(pr.id);
+  });
+  return stageCard("narracao", "3 · Narração", pr,
+    !pr.narration && h("p", { class: "muted small" }, "Gerada automaticamente ao aprovar o visual."),
     pr.narration && h("p", { class: "small muted" }, `${pr.narration.duration_s}s · ${fmtInt(pr.narration.chars)} caracteres · ${pr.narration.words.length} palavras com tempo (usadas nas legendas)`),
-    player, m);
+    player, undo);
 }
 
-// ---------- 3. Visual ----------
-function stageVisual(pr) {
-  const scenes = pr.scenes || [];
-  if (!scenes.length) return stageCard("visual", "3 · Visual", pr, h("p", { class: "muted small" }, "As cenas aparecem quando o roteiro for gerado."));
-  const done = scenes.filter((s) => s.media?.path).length;
-  return stageCard("visual", "3 · Visual", pr,
-    h("p", { class: "small muted" }, `${done} de ${scenes.length} cenas com mídia. Escolha uma imagem/vídeo por cena (busca ou upload).`),
-    scenes.map((s) => sceneRow(pr, s)),
-    pr.credits?.length && h("details", { class: "ai-why" }, h("summary", {}, `Créditos (${pr.credits.length}) — vão para a descrição`),
-      h("ul", { class: "ai-list" }, pr.credits.map((c) => h("li", {}, c.credit)))));
-}
-
-function sceneRow(pr, s) {
-  const thumb = h("div", { class: "pd-scene-media" });
-  if (s.media?.path) signed(s.media.path).then((u) => u && fill(thumb, s.media.kind === "video"
-    ? h("video", { src: u, muted: true, loop: true, autoplay: true, playsinline: true })
-    : h("img", { src: u, alt: "" })));
+// ---------- busca automática (só quando o usuário pede, numa cena) ----------
+function searchRow(pr, s) {
   const q = h("input", { class: "nf-search", value: s.busca_en || "", "aria-label": "Busca" });
   const provider = h("select", { "aria-label": "Base" },
     h("option", { value: "pixabay:image" }, "Pixabay · imagens"), h("option", { value: "pixabay:video" }, "Pixabay · vídeos"),
     h("option", { value: "wikimedia:image" }, "Wikimedia · imagens"));
   const results = h("div", { class: "pd-results" });
   const m = msgBox();
-  const search = h("button", { class: "btn-ghost", type: "button" }, "Buscar");
+  const search = h("button", { class: "btn-ghost", type: "button" }, "Buscar automático");
   provider.addEventListener("change", () => { q.value = provider.value.startsWith("wikimedia") ? (s.busca_pt || s.busca_en || "") : (s.busca_en || ""); });
   search.addEventListener("click", async () => {
     const [prov, kind] = provider.value.split(":");
@@ -253,36 +254,13 @@ function sceneRow(pr, s) {
         }));
     } catch (e) { setMsg(m, e.message, true); }
   });
-  const file = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp,video/mp4", "aria-label": "Upload manual" });
-  file.addEventListener("change", async () => {
-    const f = file.files[0]; if (!f) return;
-    if (f.size > 45e6) { setMsg(m, "Arquivo maior que 45 MB.", true); return; }
-    setMsg(m, "Enviando…");
-    const ext = f.name.split(".").pop().toLowerCase().replace(/[^a-z0-9]/g, "");
-    const path = `${ctx.session.user.id}/${pr.id}/cena_${String(s.idx).padStart(2, "0")}_upload.${ext}`;
-    const { error } = await supabase.storage.from("producoes").upload(path, f, { upsert: true, contentType: f.type });
-    if (error) { setMsg(m, error.message, true); return; }
-    // relê as cenas agora: o motor pode ter gravado mídia em outra cena enquanto a tela estava aberta
-    const { data: fresh } = await supabase.from("productions").select("scenes,stage_status").eq("id", pr.id).single();
-    const scenes = fresh.scenes.map((x) => x.idx === s.idx ? { ...x, media: { path, kind: f.type.startsWith("video") ? "video" : "image", provider: "upload", license: "upload próprio" } } : x);
-    const done = scenes.every((x) => x.media?.path);
-    await patch(pr.id, { scenes, stage_status: { ...fresh.stage_status, visual: done ? "pronto" : "pendente" } });
-    reload(pr.id);
-  });
-  return h("div", { class: "pd-scene" },
-    thumb,
-    h("div", { class: "pd-scene-body" },
-      h("div", { class: "small" }, h("strong", {}, `Cena ${s.idx + 1}: `), s.frase),
-      h("div", { class: "small muted pd-prompt", title: "Prompt para gerar a imagem por IA" }, `Prompt: ${s.prompt_en}`),
-      s.media && h("div", { class: "small text-ok" }, `✓ ${s.media.provider} · ${s.media.license || ""}`),
-      h("div", { class: "nf-filters" }, provider, q, search, h("label", { class: "btn-ghost pd-upload" }, "Upload", file)),
-      m, results));
+  return h("div", { class: "pd-search" }, h("div", { class: "nf-filters" }, provider, q, search), m, results);
 }
 
 // ---------- 4. Montagem ----------
 async function stageMontagem(pr) {
   const m = msgBox();
-  const ready = pr.stage_status.narracao === "pronto" && pr.stage_status.visual === "pronto";
+  const ready = pr.stage_status.narracao === "pronto" && !!pr.visual_approved_at;
   let files = [];
   if (online) { try { files = (await engine("/musicas")).files; } catch { /* sem motor */ } }
   const music = h("select", { "aria-label": "Música" }, h("option", { value: "" }, "Sem música"),
@@ -311,7 +289,7 @@ async function stageMontagem(pr) {
   const player = h("div");
   if (pr.render?.path) signed(pr.render.path).then((u) => u && fill(player, h("video", { class: "pd-video", controls: true, src: u, playsinline: true })));
   return stageCard("montagem", "4 · Montagem", pr,
-    !ready && h("p", { class: "muted small" }, "Precisa da narração e de mídia em todas as cenas."),
+    !ready && h("p", { class: "muted small" }, "Começa sozinha ao aprovar o visual. Use “Montar de novo” para trocar a música ou depois de uma revisão."),
     h("p", { class: "small muted" }, "1080×1920 · legendas palavra a palavra · zoom lento nas imagens · música abaixa sozinha quando há voz. Freesound entra numa próxima etapa."),
     h("div", { class: "nf-filters" }, music, h("label", { class: "nf-select" }, h("span", {}, "ou upload"), up),
       h("label", { class: "nf-select" }, h("span", {}, "Volume da música"), vol), volLbl, btn),

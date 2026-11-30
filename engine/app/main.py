@@ -170,3 +170,17 @@ class ThumbIn(BaseModel):
 def thumb(pid: int, body: ThumbIn, authorization: str | None = Header(default=None)):
     supa = UserSupabase(_jwt(authorization))
     return _errors(lambda: {"path": production.make_thumb(supa, pid, body.scene_idx, body.text)})
+
+
+class AprovarIn(BaseModel):
+    voice_id: str = Field(pattern=r"^[A-Za-z0-9]{10,40}$")
+    music: dict | None = None
+    volume_db: float = Field(default=-18, ge=-40, le=0)
+
+
+@app.post("/producao/{pid}/aprovar")
+def aprovar(pid: int, body: AprovarIn, authorization: str | None = Header(default=None)):
+    """Portão de aprovação: só aqui a narração (créditos do ElevenLabs) é gerada; depois monta."""
+    supa = UserSupabase(_jwt(authorization))
+    _errors(lambda: production.start_approve(supa, pid, body.voice_id, body.music, body.volume_db))
+    return {"ok": True}

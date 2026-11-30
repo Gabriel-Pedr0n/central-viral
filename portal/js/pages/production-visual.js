@@ -1,0 +1,361 @@
+// Etapa Visual da Produção: upload manual (Gemini / clipes próprios), prompts prontos, lote e portão de aprovação.
+import { supabase } from "../supabase.js";
+import { h, fill, fmtInt } from "../dom.js";
+
+export const MODES = { imagens: "Imagens", animacao: "Animação 100% vídeo", misto: "Misto" };
+const DEFAULT_WPM = 140;
+const ASPECT = 9 / 16;
+
+const words = (t) => (t || "").trim().split(/\s+/).filter(Boolean).length;
+export const estSeconds = (frase, wpm) => Math.max(1, (words(frase) / (wpm || DEFAULT_WPM)) * 60);
+const fmtS = (s) => `${(Math.round(s * 10) / 10).toString().replace(".", ",")}s`;
+
+function copyBtn(text, label = "Copiar") {
+  const b = h("button", { class: "btn-ghost bd-copy", type: "button" }, label);
+  b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(typeof text === "function" ? text() : text); b.textContent = "Copiado ✓"; }
+    catch { b.textContent = "Não copiou"; }
+    setTimeout(() => { b.textContent = label; }, 1500);
+  });
+  return b;
+}
+
+// ---------- textos para o Gemini / ficha de animação ----------
+export function initialMessage(style) {
+  return `Vou criar as imagens de um vídeo vertical (formato 9:16, retrato).
+Estilo para TODAS as imagens desta conversa:
+${(style || "(defina o estilo)").trim()}
+
+Regras para todas as imagens:
+- formato vertical 9:16;
+- sem nenhum texto, legenda, letreiro, logotipo ou marca d'água na imagem;
+- mantenha o mesmo personagem, a mesma paleta e o mesmo estilo em todas.
+
+Vou mandar uma cena por mensagem. Responda só com a imagem.`;
+}
+const scenePrompt = (s) => `Cena ${s.idx + 1}: ${s.prompt_en}`;
+const allPrompts = (scenes) => scenes.map(scenePrompt).join("\n\n");
+const sceneSheet = (s, wpm, style) => `Cena ${s.idx + 1} — duração alvo ~${fmtS(estSeconds(s.frase, wpm))} (vertical 9:16)
+Narração: "${s.frase}"
+Ação/câmera: ${s.prompt_en}${style ? `\nEstilo: ${style.trim().slice(0, 300)}` : ""}`;
+
+// ---------- validação do arquivo (no navegador, sem gastar nada) ----------
+export function readMeta(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    if (file.type.startsWith("video/")) {
+      const v = document.createElement("video");
+      v.preload = "metadata";
+      v.onloadedmetadata = () => { resolve({ kind: "video", w: v.videoWidth, h: v.videoHeight, duration: v.duration, url }); };
+      v.onerror = () => resolve({ kind: "video", error: "não consegui ler o vídeo", url });
+      v.src = url;
+    } else {
+      const i = new Image();
+      i.onload = () => resolve({ kind: "image", w: i.naturalWidth, h: i.naturalHeight, url });
+      i.onerror = () => resolve({ kind: "image", error: "não consegui ler a imagem", url });
+      i.src = url;
+    }
+  });
+}
+
+/** Alertas de um arquivo para uma cena (modo, proporção, duração estimada). */
+export function checkFile(meta, mode, estDur) {
+  const alerts = [];
+  let bad = false;
+  if (meta.error) { alerts.push(meta.error); bad = true; }
+  if (mode === "imagens" && meta.kind !== "image") { alerts.push("modo Imagens: anexe uma imagem"); bad = true; }
+  if (mode === "animacao" && meta.kind !== "video") { alerts.push("modo Animação: anexe um MP4"); bad = true; }
+  if (meta.w && meta.h && Math.abs(meta.w / meta.h - ASPECT) > 0.03) alerts.push(`proporção ${meta.w}×${meta.h}: será recortada no centro (nunca esticada)`);
+  if (meta.kind === "video" && meta.duration) {
+    if (meta.duration + 0.05 < estDur) alerts.push(`clipe de ${fmtS(meta.duration)} para ~${fmtS(estDur)} de fala: escolha segurar o último quadro ou repetir`);
+    else if (meta.duration > estDur + 0.5) alerts.push(`clipe de ${fmtS(meta.duration)}: a sobra (~${fmtS(meta.duration - estDur)}) será cortada`);
+  }
+  return { alerts, bad, short: meta.kind === "video" && meta.duration + 0.05 < estDur };
+}
+
+async function uploadFile(uid, pid, idx, file) {
+  const ext = (file.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const path = `${uid}/${pid}/cena_${String(idx).padStart(2, "0")}_${Date.now()}.${ext}`;
+  const { error } = await supabase.storage.from("producoes").upload(path, file, { upsert: true, contentType: file.type });
+  if (error) throw error;
+  return path;
+}
+
+/** Grava a mídia de várias cenas relendo as cenas na hora (evita sobrescrever o que mudou em paralelo). */
+async function saveScenes(pid, updates) {
+  const { data: fresh, error } = await supabase.from("productions").select("scenes,stage_status").eq("id", pid).single();
+  if (error) throw error;
+  const scenes = fresh.scenes.map((s) => (updates[s.idx] !== undefined ? { ...s, ...updates[s.idx] } : s));
+  const done = scenes.every((s) => s.media?.path);
+  const { error: e2 } = await supabase.from("productions").update({
+    scenes, stage_status: { ...fresh.stage_status, visual: done ? "revisar" : "pendente" },
+  }).eq("id", pid);
+  if (e2) throw e2;
+}
+
+// ======================= etapa Visual =======================
+/**
+ * env: { pr, channel, uid, signed(path), reload(), engine(path, opts), online, stageCard(key,title,pr,...body), searchRow(pr,s) }
+ */
+export function stageVisual(env) {
+  const { pr, channel } = env;
+  const scenes = pr.scenes || [];
+  if (!scenes.length) return env.stageCard("visual", "2 · Visual", pr, h("p", { class: "muted small" }, "As cenas aparecem quando o roteiro for aprovado."));
+  const approved = !!pr.visual_approved_at;
+  const mode = pr.visual_mode || "imagens";
+  const wpm = Number(channel?.measured_wpm) || DEFAULT_WPM;
+  const style = pr.style_block ?? channel?.default_style_block ?? "";
+
+  // ---- topo: modo + bloco de estilo ----
+  const modeSel = h("select", { "aria-label": "Modo visual", disabled: approved },
+    Object.entries(MODES).map(([k, l]) => h("option", { value: k }, l)));
+  modeSel.value = mode;
+  modeSel.addEventListener("change", async () => {
+    await supabase.from("productions").update({ visual_mode: modeSel.value }).eq("id", pr.id);
+    env.reload();
+  });
+  const styleTa = h("textarea", { class: "si-note", rows: 3, maxlength: 3000, disabled: approved,
+    placeholder: "Estilo visual, personagem fixo… ex.: pintura digital épica, tons escuros com dourado; personagem: Sauron de armadura negra" });
+  styleTa.value = style;
+  let t;
+  // o query builder do supabase-js só envia ao ser aguardado (.then/await)
+  styleTa.addEventListener("input", () => {
+    clearTimeout(t);
+    t = setTimeout(async () => { await supabase.from("productions").update({ style_block: styleTa.value }).eq("id", pr.id); }, 700);
+  });
+  const saveDefault = channel && h("button", { class: "btn-ghost bd-copy", type: "button" }, "Salvar como padrão do canal");
+  saveDefault && saveDefault.addEventListener("click", async () => {
+    await supabase.from("my_channels").update({ default_style_block: styleTa.value, default_visual_mode: modeSel.value }).eq("id", channel.id);
+    saveDefault.textContent = "Salvo ✓";
+  });
+
+  const ready = scenes.filter((s) => s.media?.path);
+  const help = mode === "animacao"
+    ? "Passo a passo: copie a ficha de cada cena para o seu gerador 3D → gere o clipe (vertical) → renomeie 01, 02, 03… → anexe aqui (ou use Subir em lote)."
+    : "Passo a passo: no Gemini, cole a mensagem inicial UMA vez → cole cada cena (ou todas, numeradas) → baixe as imagens → renomeie 01, 02, 03… → anexe aqui (ou use Subir em lote).";
+
+  const top = h("div", { class: "pd-visual-top" },
+    h("div", { class: "nf-banner small" }, help),
+    h("div", { class: "nf-filters" },
+      h("label", { class: "nf-select" }, h("span", {}, "Modo visual"), modeSel),
+      h("span", { class: "muted small" }, `Ritmo da voz usado na estimativa: ${fmtInt(wpm)} palavras/min${channel?.measured_wpm ? " (medido)" : " (padrão)"}`)),
+    h("div", { class: "card-label" }, "Bloco de estilo (vai na mensagem inicial)"), styleTa,
+    h("div", { class: "ai-actions" },
+      mode !== "animacao" && copyBtn(() => initialMessage(styleTa.value), "Copiar mensagem inicial"),
+      mode !== "animacao" && copyBtn(() => allPrompts(scenes), "Copiar todos os prompts"),
+      mode === "animacao" && copyBtn(() => scenes.map((s) => sceneSheet(s, wpm, styleTa.value)).join("\n\n"), "Copiar todas as fichas"),
+      saveDefault),
+    !approved && batchUpload(env, mode, wpm));
+
+  // ---- portão ----
+  const gate = h("div", { class: `pd-gate ${ready.length === scenes.length ? "ok" : ""}` },
+    h("strong", {}, `${ready.length} de ${scenes.length} cenas prontas`),
+    h("span", { class: "small muted" }, " · ", scenes.map((s) =>
+      s.media?.path
+        ? h("span", { class: "pd-chip ok", title: `Cena ${s.idx + 1}` }, s.media.kind === "video" ? "🎞" : "🖼")
+        : h("a", { class: "pd-chip empty", href: `#cena-${s.idx}`, onclick: (e) => { e.preventDefault(); document.getElementById(`cena-${s.idx}`)?.scrollIntoView({ behavior: "smooth", block: "center" }); } }, String(s.idx + 1)))));
+
+  return env.stageCard("visual", "2 · Visual", pr, top, gate,
+    scenes.map((s) => sceneRow(env, s, mode, wpm, styleTa, approved)),
+    pr.credits?.length && h("details", { class: "ai-why" }, h("summary", {}, `Créditos de busca automática (${pr.credits.length}) — vão para a descrição`),
+      h("ul", { class: "ai-list" }, pr.credits.map((c) => h("li", {}, c.credit)))));
+}
+
+function sceneRow(env, s, mode, wpm, styleTa, approved) {
+  const { pr } = env;
+  const est = estSeconds(s.frase, wpm);
+  const m = s.media;
+  const preview = h("div", { class: `pd-scene-media ${m?.path ? "" : "empty"}` });
+  if (m?.path) env.signed(m.path).then((u) => u && fill(preview, m.kind === "video"
+    ? h("video", { src: u, muted: true, loop: true, autoplay: true, playsinline: true })
+    : h("img", { src: u, alt: "" })));
+  else fill(preview, h("span", {}, "vazia"));
+  const msg = h("div", { class: "ai-status small" });
+
+  const accept = mode === "imagens" ? "image/jpeg,image/png,image/webp" : mode === "animacao" ? "video/mp4" : "image/jpeg,image/png,image/webp,video/mp4";
+  const input = h("input", { type: "file", accept, hidden: true });
+  const attach = async (file) => {
+    if (!file) return;
+    if (file.size > 45e6) { msg.className = "ai-status small text-bad"; msg.textContent = "Arquivo maior que 45 MB."; return; }
+    const meta = await readMeta(file);
+    const chk = checkFile(meta, mode, est);
+    if (chk.bad) { msg.className = "ai-status small text-bad"; msg.textContent = chk.alerts.join(" · "); return; }
+    msg.className = "ai-status small muted"; msg.textContent = "Enviando…";
+    try {
+      const path = await uploadFile(env.uid, pr.id, s.idx, file);
+      await saveScenes(pr.id, { [s.idx]: {
+        media: { path, kind: meta.kind, provider: "upload", license: "upload próprio", name: file.name, w: meta.w, h: meta.h, duration: meta.duration ?? null },
+        dur_est: Math.round(est * 10) / 10, fit: s.fit || "hold", keep_audio: false,
+      } });
+      if (m?.path && m.provider === "upload") supabase.storage.from("producoes").remove([m.path]);
+      env.reload();
+    } catch (e) { msg.className = "ai-status small text-bad"; msg.textContent = e.message; }
+  };
+  input.addEventListener("change", () => attach(input.files[0]));
+  const drop = h("div", { class: "pd-drop", tabindex: 0, role: "button", "aria-label": `Anexar arquivo na cena ${s.idx + 1}` },
+    m?.path ? "Trocar (clique ou arraste)" : "Anexar imagem ou MP4 (clique ou arraste)");
+  drop.addEventListener("click", () => input.click());
+  drop.addEventListener("keydown", (e) => { if (e.key === "Enter") input.click(); });
+  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); attach(e.dataTransfer.files[0]); });
+
+  const remove = m?.path && h("button", { class: "btn-ghost bd-copy", type: "button" }, "Remover");
+  remove && remove.addEventListener("click", async () => {
+    await saveScenes(pr.id, { [s.idx]: { media: null } });
+    if (m.provider === "upload") supabase.storage.from("producoes").remove([m.path]);
+    env.reload();
+  });
+
+  // opções do clipe
+  let clipOpts = null;
+  if (m?.kind === "video") {
+    const chk = checkFile({ kind: "video", w: m.w, h: m.h, duration: m.duration }, mode, est);
+    const fit = h("select", { "aria-label": "Clipe curto", disabled: approved },
+      h("option", { value: "hold" }, "Se faltar tempo: segurar o último quadro"),
+      h("option", { value: "loop" }, "Se faltar tempo: repetir o clipe"));
+    fit.value = s.fit || "hold";
+    fit.addEventListener("change", () => saveScenes(pr.id, { [s.idx]: { fit: fit.value } }));
+    const keep = h("input", { type: "checkbox", checked: !!s.keep_audio, disabled: approved });
+    keep.addEventListener("change", () => saveScenes(pr.id, { [s.idx]: { keep_audio: keep.checked } }));
+    clipOpts = h("div", { class: "pd-clip-opts" },
+      chk.alerts.length ? h("div", { class: "small pd-warn" }, chk.alerts.join(" · ")) : h("div", { class: "small text-ok" }, "Duração e proporção ok."),
+      h("div", { class: "nf-filters" }, fit, h("label", { class: "small" }, keep, " manter o áudio do clipe")),
+      h("div", { class: "small muted" }, "O ajuste exato (segurar, repetir ou cortar) é feito na montagem, com a narração real."));
+  } else if (m?.kind === "image" && m.w && m.h && Math.abs(m.w / m.h - ASPECT) > 0.03) {
+    clipOpts = h("div", { class: "small pd-warn" }, `Imagem ${m.w}×${m.h}: será recortada no centro.`);
+  }
+
+  const promptBlock = mode === "animacao"
+    ? h("div", { class: "pd-prompt-box" }, h("pre", { class: "bd-pre" }, sceneSheet(s, wpm, styleTa.value)), copyBtn(() => sceneSheet(s, wpm, styleTa.value), "Copiar ficha"))
+    : mode === "misto"
+      ? h("div", { class: "pd-prompt-box" }, h("pre", { class: "bd-pre" }, scenePrompt(s)), copyBtn(scenePrompt(s), "Copiar prompt"), copyBtn(() => sceneSheet(s, wpm, styleTa.value), "Copiar ficha"))
+      : h("div", { class: "pd-prompt-box" }, h("pre", { class: "bd-pre" }, scenePrompt(s)), copyBtn(scenePrompt(s), "Copiar"));
+
+  return h("div", { class: `pd-scene ${m?.path ? "" : "pd-missing"}`, id: `cena-${s.idx}` },
+    preview,
+    h("div", { class: "pd-scene-body" },
+      h("div", { class: "small" }, h("strong", {}, `Cena ${s.idx + 1} `), h("span", { class: "muted" }, `· ~${fmtS(est)} · `),
+        m?.path ? h("span", { class: "text-ok" }, `✓ ${m.kind === "video" ? "clipe" : "imagem"} (${m.name || m.provider})`) : h("span", { class: "text-bad" }, "sem arquivo")),
+      h("div", { class: "small" }, `“${s.frase}”`),
+      promptBlock,
+      !approved && h("div", { class: "pd-attach" }, drop, input, remove),
+      clipOpts, msg,
+      !approved && h("details", { class: "ai-why" }, h("summary", {}, "Buscar automático (Pixabay / Wikimedia)"), env.searchRow(pr, s))));
+}
+
+// ---------- Subir em lote ----------
+function batchUpload(env, mode, wpm) {
+  const { pr } = env;
+  const scenes = pr.scenes;
+  const input = h("input", { type: "file", multiple: true, hidden: true,
+    accept: mode === "imagens" ? "image/jpeg,image/png,image/webp" : mode === "animacao" ? "video/mp4" : "image/jpeg,image/png,image/webp,video/mp4" });
+  const order = h("select", { "aria-label": "Ordem do lote" },
+    h("option", { value: "nome" }, "Distribuir pela ordem do nome (01, 02…)"),
+    h("option", { value: "selecao" }, "Distribuir pela ordem de seleção"));
+  const btn = h("button", { class: "btn-ghost", type: "button" }, "Subir em lote");
+  const box = h("div");
+  btn.addEventListener("click", () => input.click());
+  let files = [];
+  const preview = async () => {
+    const list = order.value === "nome"
+      ? [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+      : [...files];
+    const rows = await Promise.all(list.slice(0, scenes.length).map(async (f, i) => {
+      const meta = await readMeta(f);
+      return { f, meta, s: scenes[i], chk: checkFile(meta, mode, estSeconds(scenes[i].frase, wpm)) };
+    }));
+    const extra = list.length - scenes.length;
+    const confirm = h("button", { class: "btn-gold", type: "button", disabled: rows.some((r) => r.chk.bad) }, `Confirmar e enviar ${rows.length} arquivo(s)`);
+    const cancel = h("button", { class: "btn-ghost", type: "button" }, "Cancelar");
+    const status = h("div", { class: "ai-status small" });
+    cancel.addEventListener("click", () => { fill(box); files = []; });
+    confirm.addEventListener("click", async () => {
+      confirm.disabled = true; cancel.disabled = true;
+      const updates = {};
+      try {
+        for (const [n, r] of rows.entries()) {
+          status.textContent = `Enviando ${n + 1} de ${rows.length}: ${r.f.name}…`;
+          const path = await uploadFile(env.uid, pr.id, r.s.idx, r.f);
+          updates[r.s.idx] = {
+            media: { path, kind: r.meta.kind, provider: "upload", license: "upload próprio", name: r.f.name, w: r.meta.w, h: r.meta.h, duration: r.meta.duration ?? null },
+            dur_est: Math.round(estSeconds(r.s.frase, wpm) * 10) / 10, fit: r.s.fit || "hold", keep_audio: false,
+          };
+        }
+        status.textContent = "Gravando…";
+        await saveScenes(pr.id, updates);
+        env.reload();
+      } catch (e) { status.className = "ai-status small text-bad"; status.textContent = e.message; confirm.disabled = false; cancel.disabled = false; }
+    });
+    fill(box, h("div", { class: "pd-batch" },
+      h("div", { class: "card-label" }, "Pré-visualização do lote (nada foi gravado ainda)"),
+      extra > 0 && h("div", { class: "small pd-warn" }, `${extra} arquivo(s) a mais que cenas serão ignorados.`),
+      rows.map((r) => h("div", { class: "pd-batch-row" },
+        h("div", { class: "small" }, h("strong", {}, `Cena ${r.s.idx + 1}`), ` · “${r.s.frase.slice(0, 80)}${r.s.frase.length > 80 ? "…" : ""}”`),
+        r.meta.kind === "video" ? h("video", { src: r.meta.url, muted: true }) : h("img", { src: r.meta.url, alt: "" }),
+        h("div", { class: "small" }, r.f.name, r.chk.alerts.length ? h("div", { class: r.chk.bad ? "text-bad" : "pd-warn" }, r.chk.alerts.join(" · ")) : h("div", { class: "text-ok" }, "ok")))),
+      h("div", { class: "ai-actions" }, confirm, cancel), status));
+  };
+  input.addEventListener("change", () => { files = [...input.files]; if (files.length) preview(); });
+  order.addEventListener("change", () => { if (files.length) preview(); });
+  return h("div", { class: "pd-batch-wrap" }, h("div", { class: "nf-filters" }, btn, order, input), box);
+}
+
+// ======================= portão de aprovação =======================
+/** Botão "Aprovar e montar vídeo" + resumo com confirmação. env igual a stageVisual + {voices?} */
+export function approvalGate(env) {
+  const { pr, channel } = env;
+  const scenes = pr.scenes || [];
+  const all = scenes.length && scenes.every((s) => s.media?.path);
+  const wpm = Number(channel?.measured_wpm) || DEFAULT_WPM;
+  const s = pr.script || {};
+  const chars = `${s.gancho_escolhido || ""} ${s.narracao || ""}`.trim().length;
+  const totalEst = words(`${s.gancho_escolhido || ""} ${s.narracao || ""}`) / wpm * 60;
+  const box = h("div");
+  const btn = h("button", { class: "btn-gold", type: "button", disabled: !all || !env.online || !!pr.visual_approved_at },
+    pr.visual_approved_at ? "Aprovado ✓" : "Aprovar e montar vídeo");
+  btn.addEventListener("click", async () => {
+    let files = [];
+    try { files = (await env.engine("/musicas")).files; } catch { /* sem motor */ }
+    const voice = h("input", { class: "nf-search pd-voice", value: channel?.eleven_voice_id || "", placeholder: "voice_id do ElevenLabs" });
+    const music = h("select", { "aria-label": "Música" }, h("option", { value: "" }, "Sem música"), files.map((f) => h("option", { value: f }, f)));
+    const vol = h("input", { type: "range", min: -30, max: -6, step: 1, value: -18 });
+    const go = h("button", { class: "btn-gold", type: "button" }, "Confirmar: narrar e montar");
+    const cancel = h("button", { class: "btn-ghost", type: "button" }, "Cancelar");
+    const msg = h("div", { class: "ai-status small" });
+    cancel.addEventListener("click", () => fill(box));
+    go.addEventListener("click", async () => {
+      if (!/^[A-Za-z0-9]{10,40}$/.test(voice.value.trim())) { msg.className = "ai-status small text-bad"; msg.textContent = "Informe a voz."; return; }
+      go.disabled = true; msg.className = "ai-status small muted"; msg.textContent = "Enviando para o motor…";
+      try {
+        const { data: fresh } = await supabase.from("productions").select("scenes,stage_status").eq("id", pr.id).single();
+        const withEst = fresh.scenes.map((x) => ({ ...x, dur_est: Math.round(estSeconds(x.frase, wpm) * 10) / 10 }));
+        await supabase.from("productions").update({ scenes: withEst, visual_approved_at: new Date().toISOString(),
+          stage_status: { ...fresh.stage_status, visual: "pronto" } }).eq("id", pr.id);
+        await env.engine(`/producao/${pr.id}/aprovar`, { method: "POST",
+          body: { voice_id: voice.value.trim(), music: music.value ? { source: "pasta", name: music.value } : null, volume_db: Number(vol.value) } });
+        env.reload();
+      } catch (e) {
+        await supabase.from("productions").update({ visual_approved_at: null }).eq("id", pr.id);
+        msg.className = "ai-status small text-bad"; msg.textContent = e.message; go.disabled = false;
+      }
+    });
+    const kinds = scenes.reduce((a, x) => { a[x.media.kind] = (a[x.media.kind] || 0) + 1; return a; }, {});
+    fill(box, h("div", { class: "card pd-confirm" },
+      h("div", { class: "card-label" }, "Resumo antes de gastar créditos"),
+      h("ul", { class: "ai-list" },
+        h("li", {}, `${scenes.length} cenas (${kinds.image || 0} imagens, ${kinds.video || 0} clipes) · modo ${MODES[pr.visual_mode || "imagens"]}`),
+        h("li", {}, `Duração estimada: ~${fmtS(totalEst)} (a ${fmtInt(wpm)} palavras/min)`),
+        h("li", {}, h("strong", {}, `ElevenLabs: ~${fmtInt(chars)} créditos`), " (1 por caractere, eleven_multilingual_v2)")),
+      h("div", { class: "nf-filters" },
+        h("label", { class: "nf-select" }, h("span", {}, "Voz"), voice),
+        h("label", { class: "nf-select" }, h("span", {}, "Música (engine/musicas)"), music),
+        h("label", { class: "nf-select" }, h("span", {}, "Volume da música"), vol)),
+      h("div", { class: "ai-actions" }, go, cancel), msg));
+  });
+  return h("div", { class: "pd-approve" },
+    btn,
+    !all && h("span", { class: "small muted" }, " Preencha todas as cenas para liberar."),
+    !env.online && h("span", { class: "small text-bad" }, " Motor desconectado."),
+    box);
+}
