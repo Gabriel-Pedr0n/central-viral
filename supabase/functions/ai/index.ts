@@ -12,6 +12,7 @@ import {
 } from "./desmontar.ts";
 import { FORMULA_FEATURES, FORMULA_SCHEMA, type FormulaFeature, prepareFormula, SYSTEM_FORMULA } from "./formulas.ts";
 import { prepareProducao, PRODUCAO_FEATURES, PRODUCAO_SCHEMAS, type ProducaoFeature, SYSTEM_PRODUCAO } from "./producao.ts";
+import { DOC_FEATURES, DOC_SCHEMAS, type DocFeature, prepareDoc, SYSTEM_DOC } from "./documental.ts";
 
 const MODEL = "claude-sonnet-5-5";
 const PROMPT_VERSION = "v1";
@@ -39,7 +40,7 @@ class HttpError extends Error {
 }
 
 // ---------------- parâmetros (whitelist) ----------------
-type Feature = "cacar_tema" | "dobra_nicho" | DesmontarFeature | FormulaFeature | ProducaoFeature;
+type Feature = "cacar_tema" | "dobra_nicho" | DesmontarFeature | FormulaFeature | ProducaoFeature | DocFeature;
 interface Params {
   mode: "nicho" | "canal";
   category: string | null;
@@ -309,6 +310,13 @@ Deno.serve(async (req) => {
       inputHash = await sha256(JSON.stringify({ feature, key: prep.key, PROMPT_VERSION, MODEL }));
       sampleSize = 1;
       request = { system: SYSTEM_PRODUCAO, content: prep.content, schema: PRODUCAO_SCHEMAS[feature as ProducaoFeature] };
+    } else if (typeof body.feature === "string" && DOC_FEATURES.has(body.feature)) {
+      feature = body.feature as DocFeature;
+      const prep = await prepareDoc(feature as DocFeature, body.payload, userDb);
+      params = prep.params;
+      inputHash = await sha256(JSON.stringify({ feature, key: prep.key, PROMPT_VERSION, MODEL }));
+      sampleSize = prep.sample;
+      request = { system: SYSTEM_DOC, content: prep.content, schema: DOC_SCHEMAS[feature as DocFeature] };
     } else {
       const parsed = parseBody(body);
       feature = parsed.feature;

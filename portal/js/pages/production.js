@@ -4,6 +4,7 @@ import { h, fill, fmtUsd, fmtInt, timeAgo } from "../dom.js";
 import { engineRequest, onEngineChange } from "../engine.js";
 import { callAIPayload } from "../ai.js";
 import { approvalGate, MODES, stageVisual as stageVisualNew } from "./production-visual.js";
+import { buildDescription, creditEditor, DEFAULT_DISCLAIMER, loadDoc, sceneCreditOk, scriptChecks, stagePesquisa } from "./production-doc.js";
 
 // Ordem: Roteiro → Visual → (aprovar) → Narração + Montagem → Publicação
 const STAGES = [
@@ -47,6 +48,7 @@ async function renderList(main) {
   const modeSel = h("select", { "aria-label": "Modo visual" }, Object.entries(MODES).map(([k, l]) => opt(k, l)));
   const chanOf = () => (chans || []).find((c) => String(c.id) === chanSel.value);
   chanSel.addEventListener("change", () => { modeSel.value = chanOf()?.default_visual_mode || "imagens"; });
+  const docChk = h("input", { type: "checkbox" });
   const btn = h("button", { class: "btn-gold", type: "button" }, "Criar produção");
   const m = msgBox();
   btn.addEventListener("click", async () => {
@@ -56,6 +58,7 @@ async function renderList(main) {
       user_id: ctx.session.user.id, idea_id: idea.id, formula_id: Number(formSel.value) || null,
       channel_id: Number(chanSel.value) || null, title: idea.title.slice(0, 300),
       visual_mode: modeSel.value, style_block: chanOf()?.default_style_block || null,
+      documental: docChk.checked, disclaimer: docChk.checked ? DEFAULT_DISCLAIMER : null,
     }).select("id").single();
     if (error) { setMsg(m, error.message, true); return; }
     location.hash = `#/producao?id=${data.id}`;
@@ -69,7 +72,8 @@ async function renderList(main) {
         h("label", { class: "nf-select pd-grow" }, h("span", {}, "Ideia"), ideaSel),
         h("label", { class: "nf-select" }, h("span", {}, "Fórmula"), formSel),
         h("label", { class: "nf-select" }, h("span", {}, "Canal (voz)"), chanSel),
-        h("label", { class: "nf-select" }, h("span", {}, "Modo visual"), modeSel)),
+        h("label", { class: "nf-select" }, h("span", {}, "Modo visual"), modeSel),
+        h("label", { class: "small pd-doc-toggle" }, docChk, " Documental com fontes (true crime / história real)")),
       h("div", { class: "ai-actions" }, btn), m),
     channelsCard(chans || []),
     h("h2", { class: "ai-group-title" }, "Produções"),
@@ -125,23 +129,29 @@ async function renderDetail(main, pid) {
     pr.channel_id ? supabase.from("my_channels").select("*").eq("id", pr.channel_id).maybeSingle() : { data: null },
   ]);
   const st = pr.stage_status;
+  const doc = pr.documental ? await loadDoc(pr.id) : null;
   const env = {
-    pr, channel, uid: ctx.session.user.id, signed, online, engine, stageCard, searchRow,
+    pr, channel, uid: ctx.session.user.id, signed, online, engine, stageCard, searchRow, doc,
     reload: () => reload(pr.id),
   };
+  if (doc) {
+    env.sceneExtra = (s, approved) => creditEditor(env, s, approved);
+    env.sceneOk = sceneCreditOk;
+  }
   const sections = [
-    stageRoteiro(pr),
+    doc && stagePesquisa(env, doc),
+    stageRoteiro(pr, doc),
     stageVisualNew(env),
     pr.stage_status.roteiro === "pronto" && h("section", { class: "card bd-section pd-stage" },
       h("h2", { class: "ai-group-title" }, "Aprovar e montar"),
       h("p", { class: "small muted" }, "A narração (créditos do ElevenLabs) só é gerada depois desta aprovação, junto com a montagem."),
       approvalGate(env)),
-    stageNarracao(pr), await stageMontagem(pr), await stagePublicacao(pr),
+    stageNarracao(pr), await stageMontagem(pr), await stagePublicacao(pr, doc),
   ];
   fill(main,
     h("a", { class: "link-gold small bd-back", href: "#/producao" }, "← Produções"),
     h("div", { class: "card pd-head" },
-      h("h2", { class: "bd-title" }, pr.title),
+      h("h2", { class: "bd-title" }, pr.title, pr.documental ? h("span", { class: "pd-doc-badge small" }, " · Documental com fontes") : ""),
       h("div", { class: "muted small" }, `Fórmula: ${formula?.name || "—"} · Canal: ${channel?.name || "—"} · IA ${fmtUsd(Number(pr.ai_cost_usd))} · ${fmtInt(pr.tts_chars)} caracteres de narração`),
       h("div", { class: "pd-stages" }, STAGES.map(([k, l]) => h("span", { class: "small" }, `${l} `, statusPill(st[k])))),
       !online && h("div", { class: "small text-bad" }, "Motor desconectado: narração, busca de mídia, montagem e thumb precisam do engine\\run.ps1.")),
@@ -161,14 +171,16 @@ function stageCard(key, title, pr, ...body) {
 const reload = (pid) => renderDetail(document.getElementById("content"), pid);
 
 // ---------- 1. Roteiro ----------
-function stageRoteiro(pr) {
+function stageRoteiro(pr, doc) {
   const s = pr.script || {};
   const m = msgBox();
   const gen = h("button", { class: "btn-gold", type: "button" }, s.narracao ? "Gerar de novo (pago)" : "Gerar roteiro (IA)");
+  const docLocked = doc && !pr.facts_approved_at;
+  if (docLocked) gen.disabled = true;
   gen.addEventListener("click", async () => {
     gen.disabled = true; setMsg(m, "Escrevendo o roteiro… (até 1 minuto)");
     try {
-      const res = await callAIPayload("producao_roteiro", { production_id: pr.id }, { force: !!s.narracao });
+      const res = await callAIPayload(doc ? "producao_roteiro_doc" : "producao_roteiro", { production_id: pr.id }, { force: !!s.narracao });
       if (res.status === "recusado") throw new Error("recusado pela IA");
       const o = res.output;
       await patch(pr.id, {
@@ -180,7 +192,9 @@ function stageRoteiro(pr) {
       reload(pr.id);
     } catch (e) { setMsg(m, e.message, true); gen.disabled = false; }
   });
-  if (!s.narracao) return stageCard("roteiro", "1 · Roteiro", pr, h("p", { class: "muted small" }, "A IA escreve pela receita da fórmula, com 3 ganchos para você escolher. ~US$ 0,02–0,03."), h("div", { class: "ai-actions" }, gen), m);
+  const lockMsg = docLocked && h("p", { class: "small text-bad" }, "Aprove a tabela de fatos (e confirme as pessoas) na etapa 0 para liberar o roteiro.");
+  if (!s.narracao) return stageCard("roteiro", "1 · Roteiro", pr, lockMsg, h("p", { class: "muted small" }, doc ? "A IA escreve só com os fatos aprovados, com palavras próprias, e marca os fatos de cada cena. ~US$ 0,03." : "A IA escreve pela receita da fórmula, com 3 ganchos para você escolher. ~US$ 0,02–0,03."), h("div", { class: "ai-actions" }, gen), m);
+  const checks = doc ? scriptChecks(pr, doc) : [];
 
   const hook = h("textarea", { class: "si-note", rows: 2, maxlength: 300 }); hook.value = s.gancho_escolhido || "";
   const body = h("textarea", { class: "si-note", rows: 8, maxlength: 3000 }); body.value = s.narracao;
@@ -202,6 +216,13 @@ function stageRoteiro(pr) {
     })),
     hook,
     h("div", { class: "card-label" }, "Narração (continua depois do gancho)"), body,
+    doc && [
+      checks.length ? h("div", { class: "pd-gate" }, h("strong", { class: "small" }, `Checagens (${checks.length})`), h("ul", { class: "ai-list small" }, checks.map((c) => h("li", {}, c))))
+        : h("div", { class: "pd-gate ok small" }, "✓ Checagens: todas as cenas citam fatos aprovados e não há acusação sem “suspeito/acusado”."),
+      h("details", { class: "ai-why" }, h("summary", {}, "Fatos usados em cada cena"),
+        h("ul", { class: "ai-list small" }, (pr.scenes || []).map((c) => h("li", {}, `Cena ${c.idx + 1}${c.capitulo ? ` [${c.capitulo}]` : ""}: `,
+          (c.fatos_usados || []).length ? (c.fatos_usados || []).map((id) => { const f = doc.facts.find((x) => x.id === id); return h("span", { title: f?.fact || "fato não aprovado" }, `#${id} `); }) : h("span", { class: "text-bad" }, "nenhum"))))),
+    ],
     h("div", { class: "ai-actions" }, approve, count, gen), m);
 }
 
@@ -226,7 +247,8 @@ function searchRow(pr, s) {
   const q = h("input", { class: "nf-search", value: s.busca_en || "", "aria-label": "Busca" });
   const provider = h("select", { "aria-label": "Base" },
     h("option", { value: "pixabay:image" }, "Pixabay · imagens"), h("option", { value: "pixabay:video" }, "Pixabay · vídeos"),
-    h("option", { value: "wikimedia:image" }, "Wikimedia · imagens"));
+    h("option", { value: "wikimedia:image" }, "Wikimedia · imagens"), h("option", { value: "openverse:image" }, "Openverse · imagens CC"),
+    h("option", { value: "archive:image" }, "Internet Archive · imagens"), h("option", { value: "loc:image" }, "Library of Congress · fotos"));
   const results = h("div", { class: "pd-results" });
   const m = msgBox();
   const search = h("button", { class: "btn-ghost", type: "button" }, "Buscar automático");
@@ -240,7 +262,7 @@ function searchRow(pr, s) {
       fill(results,
         r.attribution && h("div", { class: "pd-attrib small" }, r.attribution),
         r.items.map((it) => {
-          const use = h("button", { class: "btn-gold pd-use", type: "button" }, "Usar");
+          const use = h("button", { class: "btn-gold pd-use", type: "button", disabled: it.allowed === false, title: it.block_reason || "" }, it.allowed === false ? "Bloqueada" : "Usar");
           use.addEventListener("click", async () => {
             use.disabled = true; use.textContent = "Baixando…";
             try { await engine(`/producao/${pr.id}/cena/${s.idx}/midia`, { method: "POST", body: { item: it } }); reload(pr.id); }
@@ -248,7 +270,8 @@ function searchRow(pr, s) {
           });
           return h("div", { class: "pd-result" },
             h("img", { src: it.preview_url, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }),
-            h("div", { class: "pd-lic", title: it.credit }, `${it.kind === "video" ? "🎞 " : ""}${it.license}`),
+            h("div", { class: `pd-lic ${it.allowed === false ? "text-bad" : ""}`, title: it.credit }, `${it.kind === "video" ? "🎞 " : ""}${it.license || "sem licença"}`),
+            it.allowed === false && h("div", { class: "small text-bad" }, it.block_reason),
             it.page_url && h("a", { class: "small link-gold", href: it.page_url, target: "_blank", rel: "noopener noreferrer" }, "origem"),
             use);
         }));
@@ -298,7 +321,7 @@ async function stageMontagem(pr) {
 }
 
 // ---------- 5. Publicação ----------
-async function stagePublicacao(pr) {
+async function stagePublicacao(pr, doc) {
   const p = pr.publish || {};
   const m = msgBox();
   const gen = h("button", { class: "btn-gold", type: "button" }, p.titulos ? "Gerar de novo (pago)" : "Gerar títulos, descrição e tags (IA)");
@@ -306,7 +329,7 @@ async function stagePublicacao(pr) {
   gen.addEventListener("click", async () => {
     gen.disabled = true; setMsg(m, "Escrevendo…");
     try {
-      const res = await callAIPayload("producao_publicacao", { production_id: pr.id }, { force: !!p.titulos });
+      const res = await callAIPayload(doc ? "producao_publicacao_doc" : "producao_publicacao", { production_id: pr.id }, { force: !!p.titulos });
       if (res.status === "recusado") throw new Error("recusado pela IA");
       await patch(pr.id, { publish: { ...p, ...res.output }, ai_cost_usd: Number(pr.ai_cost_usd) + Number(res.cost_usd || 0),
         stage_status: { ...pr.stage_status, publicacao: p.thumb_path ? "pronto" : "revisar" } });
@@ -314,7 +337,7 @@ async function stagePublicacao(pr) {
     } catch (e) { setMsg(m, e.message, true); gen.disabled = false; }
   });
   const credits = (pr.credits || []).map((c) => c.credit);
-  const desc = p.descricao ? `${p.descricao}${credits.length ? `\n\nCréditos:\n${credits.join("\n")}` : ""}` : "";
+  const desc = doc ? (p.titulos ? (p.descricao_final || buildDescription(pr, doc, p)) : "") : p.descricao ? `${p.descricao}${credits.length ? `\n\nCréditos:\n${credits.join("\n")}` : ""}` : "";
   const copy = (txt, l) => { const b = h("button", { class: "btn-ghost bd-copy", type: "button" }, l); b.addEventListener("click", () => navigator.clipboard.writeText(txt).then(() => { b.textContent = "Copiado ✓"; })); return b; };
 
   const sceneSel = h("select", { "aria-label": "Cena da capa" }, (pr.scenes || []).map((s) => h("option", { value: s.idx }, `Cena ${s.idx + 1}`)));
@@ -338,8 +361,9 @@ async function stagePublicacao(pr) {
     p.titulos && [
       h("div", { class: "card-label" }, "3 títulos"),
       h("ul", { class: "bd-titles" }, p.titulos.map((t) => h("li", {}, h("span", {}, t), copy(t, "Copiar")))),
-      h("div", { class: "bd-section-head" }, h("div", { class: "card-label" }, "Descrição (com créditos)"), copy(desc, "Copiar")),
-      h("pre", { class: "bd-pre" }, desc),
+      doc ? docDescEditor(pr, doc, p, desc) : [
+        h("div", { class: "bd-section-head" }, h("div", { class: "card-label" }, "Descrição (com créditos)"), copy(desc, "Copiar")),
+        h("pre", { class: "bd-pre" }, desc)],
       h("div", { class: "bd-section-head" }, h("div", { class: "card-label" }, "Tags"), copy(p.tags.join(", "), "Copiar")),
       h("p", { class: "small" }, p.tags.join(", ")),
     ],
@@ -347,6 +371,27 @@ async function stagePublicacao(pr) {
     h("div", { class: "nf-filters" }, sceneSel, ttxt, tbtn),
     thumbImg,
     h("p", { class: "muted small" }, "O envio para o YouTube (OAuth oficial) entra na etapa Publicar."));
+}
+
+function docDescEditor(pr, doc, p, desc) {
+  const ta = h("textarea", { class: "si-note", rows: 16, maxlength: 5000 }); ta.value = desc;
+  const disc = h("input", { class: "nf-search", maxlength: 1000, value: pr.disclaimer || DEFAULT_DISCLAIMER, "aria-label": "Aviso" });
+  const m = msgBox();
+  const save = h("button", { class: "btn-ghost", type: "button" }, "Salvar descrição");
+  save.addEventListener("click", async () => {
+    try { await patch(pr.id, { publish: { ...p, descricao_final: ta.value }, disclaimer: disc.value.trim() }); setMsg(m, "Salvo ✓"); }
+    catch (e) { setMsg(m, e.message, true); }
+  });
+  const rebuild = h("button", { class: "btn-ghost", type: "button" }, "Remontar fontes e créditos");
+  rebuild.addEventListener("click", () => { ta.value = buildDescription({ ...pr, disclaimer: disc.value.trim() }, doc, p); });
+  const cp = h("button", { class: "btn-ghost bd-copy", type: "button" }, "Copiar");
+  cp.addEventListener("click", () => navigator.clipboard.writeText(ta.value).then(() => { cp.textContent = "Copiado ✓"; }));
+  return [
+    h("div", { class: "bd-section-head" }, h("div", { class: "card-label" }, "Descrição (resumo, capítulos, fontes, créditos e aviso) — editável"), cp),
+    ta, h("label", { class: "nf-select" }, h("span", {}, "Aviso"), disc),
+    h("div", { class: "ai-actions" }, save, rebuild), m,
+    p.hashtags?.length && h("p", { class: "small" }, p.hashtags.join(" ")),
+  ];
 }
 
 // ======================= entrada =======================

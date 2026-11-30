@@ -11,7 +11,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import __version__, breakdown, media, production, render, tts
+from . import __version__, breakdown, media, production, render, research, tts
 from .config import ALLOWED_ORIGINS
 from .supa import SupabaseError, UserSupabase
 
@@ -99,7 +99,7 @@ def _errors(fn):
         raise HTTPException(400, str(e)) from e
     except SupabaseError as e:
         raise HTTPException(401 if e.status in (401, 403) else 502, f"Supabase: {e}") from e
-    except (tts.TTSError, media.MediaError, render.RenderError) as e:
+    except (tts.TTSError, media.MediaError, render.RenderError, research.ResearchError) as e:
         raise HTTPException(502, str(e)) from e
     except HTTPException:
         raise
@@ -124,7 +124,7 @@ def narracao(pid: int, body: NarracaoIn, authorization: str | None = Header(defa
 
 
 @app.get("/midia/buscar")
-def midia_buscar(provider: Literal["pixabay", "wikimedia"], q: str, kind: Literal["image", "video"] = "image",
+def midia_buscar(provider: Literal["pixabay", "wikimedia", "openverse", "loc", "archive"], q: str, kind: Literal["image", "video"] = "image",
                  authorization: str | None = Header(default=None)):
     _jwt(authorization)
     if not 2 <= len(q.strip()) <= 100:
@@ -184,3 +184,16 @@ def aprovar(pid: int, body: AprovarIn, authorization: str | None = Header(defaul
     supa = UserSupabase(_jwt(authorization))
     _errors(lambda: production.start_approve(supa, pid, body.voice_id, body.music, body.volume_db))
     return {"ok": True}
+
+
+# ---------- Modo Documental: pesquisa de fontes ----------
+class FontesIn(BaseModel):
+    urls: list[str] = Field(min_length=1, max_length=8)
+    pasted: dict[str, str] = Field(default_factory=dict)  # url -> texto colado à mão (não é salvo)
+
+
+@app.post("/documental/{pid}/fontes")
+def documental_fontes(pid: int, body: FontesIn, authorization: str | None = Header(default=None)):
+    supa = UserSupabase(_jwt(authorization))
+    pasted = {k: v[:40000] for k, v in body.pasted.items()}
+    return _errors(lambda: research.research(supa, pid, [u.strip() for u in body.urls if u.strip()], pasted))

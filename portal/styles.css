@@ -456,6 +456,20 @@ a.vv-title:hover { color: var(--gold); }
 .pd-confirm { gap: 8px; width: 100%; }
 .pd-search { display: grid; gap: 6px; margin-top: 6px; }
 
+/* ---------- Produção: Modo Documental ---------- */
+.pd-doc-badge { color: var(--gold); font-family: var(--sans); font-weight: 400; }
+.pd-doc-toggle { display: flex; gap: 6px; align-items: center; }
+.pd-doc-sources { display: grid; gap: 8px; }
+.pd-doc-src { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 3px; word-break: break-all; }
+.pd-fact { display: grid; grid-template-columns: 40px 20px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 8px 0; border-top: 1px solid var(--line); opacity: .65; }
+.pd-fact.on { opacity: 1; }
+.pd-fact-main { display: grid; gap: 4px; }
+.pd-fact-txt { min-height: 0; }
+.pd-fact select, .pd-person select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font: 12.5px var(--sans); }
+.pd-person { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.pd-credit { display: grid; gap: 6px; padding: 6px 0; }
+@media (max-width: 640px) { .pd-fact { grid-template-columns: 20px minmax(0, 1fr); } .pd-fact-id, .pd-fact > button { display: none; } }
+
 /* ---------- Fórmulas ---------- */
 .fm-active-bar { margin-bottom: 14px; }
 .fm-card.fm-active { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }

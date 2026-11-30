@@ -51,11 +51,23 @@ def _credits(scenes: list[dict]) -> list[dict]:
     out, seen = [], set()
     for s in scenes:
         m = s.get("media") or {}
-        if m.get("provider") in ("pixabay", "wikimedia") and m.get("credit") and m["credit"] not in seen:
+        if m.get("path") and m.get("credit") and m["credit"] not in seen:
             seen.add(m["credit"])
-            out.append({"provider": m["provider"], "credit": m["credit"], "license": m.get("license"),
-                        "page_url": m.get("page_url"), "attribution_required": m.get("attribution_required", False)})
+            out.append({"provider": m.get("provider"), "credit": m["credit"], "license": m.get("license"),
+                        "author": m.get("author"), "page_url": m.get("page_url"), "license_url": m.get("license_url"),
+                        "attribution_required": m.get("attribution_required", False)})
     return out
+
+
+def _img_ext(f: Path) -> str:
+    head = f.read_bytes()[:12]
+    if head.startswith(b"\x89PNG"):
+        return ".png"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return ".webp"
+    if head.startswith(b"\xff\xd8"):
+        return ".jpg"
+    raise media.MediaError("o arquivo baixado não é uma imagem JPEG/PNG/WebP")
 
 
 def use_media(supa: UserSupabase, pid: int, idx: int, item: dict) -> dict:
@@ -66,8 +78,9 @@ def use_media(supa: UserSupabase, pid: int, idx: int, item: dict) -> dict:
         raise ValueError("cena inválida")
     tmp = Path(tempfile.mkdtemp(dir=WORKSPACE))
     try:
-        ext = ".mp4" if item.get("kind") == "video" else (Path(item["download_url"].split("?")[0]).suffix.lower() or ".jpg")
-        f = media.download(item, tmp / f"m{ext}")
+        f = media.download(item, tmp / "m.bin")
+        ext = ".mp4" if item.get("kind") == "video" else _img_ext(f)
+        f = f.rename(f.with_suffix(ext))
         path = f"{_base(supa, pid)}/cena_{idx:02d}{ext}"
         supa.upload(path, f.read_bytes(), mimetypes.guess_type(f.name)[0] or "application/octet-stream")
     finally:
@@ -76,6 +89,7 @@ def use_media(supa: UserSupabase, pid: int, idx: int, item: dict) -> dict:
         "path": path, "kind": item.get("kind", "image"), "provider": item.get("provider"),
         "license": item.get("license"), "author": item.get("author"), "page_url": item.get("page_url"),
         "credit": item.get("credit"), "attribution_required": item.get("attribution_required", False),
+        "license_url": item.get("license_url"), "source_type": "banco",
     }
     done = all((s.get("media") or {}).get("path") for s in scenes)
     st = {**pr["stage_status"], "visual": "pronto" if done else "pendente"}

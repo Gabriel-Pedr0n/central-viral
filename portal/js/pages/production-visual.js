@@ -240,8 +240,8 @@ function sceneRow(env, s, mode, wpm, styleTa, approved) {
       h("div", { class: "small" }, `“${s.frase}”`),
       promptBlock,
       !approved && h("div", { class: "pd-attach" }, drop, input, remove),
-      clipOpts, msg,
-      !approved && h("details", { class: "ai-why" }, h("summary", {}, "Buscar automático (Pixabay / Wikimedia)"), env.searchRow(pr, s))));
+      clipOpts, env.sceneExtra?.(s, approved), msg,
+      !approved && h("details", { class: "ai-why" }, h("summary", {}, "Buscar automático (Pixabay, Wikimedia, Openverse, Internet Archive, LoC)"), env.searchRow(pr, s))));
 }
 
 // ---------- Subir em lote ----------
@@ -306,7 +306,8 @@ function batchUpload(env, mode, wpm) {
 export function approvalGate(env) {
   const { pr, channel } = env;
   const scenes = pr.scenes || [];
-  const all = scenes.length && scenes.every((s) => s.media?.path);
+  const all = scenes.length && scenes.every((s) => s.media?.path) && (!env.sceneOk || scenes.every(env.sceneOk));
+  const noCredit = env.sceneOk ? scenes.filter((s) => s.media?.path && !env.sceneOk(s)).map((s) => s.idx + 1) : [];
   const wpm = Number(channel?.measured_wpm) || DEFAULT_WPM;
   const s = pr.script || {};
   const chars = `${s.gancho_escolhido || ""} ${s.narracao || ""}`.trim().length;
@@ -355,6 +356,7 @@ export function approvalGate(env) {
   });
   return h("div", { class: "pd-approve" },
     btn,
+    noCredit.length > 0 && h("div", { class: "small text-bad" }, `Falta crédito/licença nas cenas: ${noCredit.join(", ")}`),
     !all && h("span", { class: "small muted" }, " Preencha todas as cenas para liberar."),
     !env.online && h("span", { class: "small text-bad" }, " Motor desconectado."),
     box);
