@@ -2,6 +2,7 @@
 import { supabase } from "../supabase.js";
 import { h, s, fill, fmtCompact, fmtInt, fmtUsd, fmtDateTime, fmtClock, timeAgo } from "../dom.js";
 import { engineRequest, onEngineChange } from "../engine.js";
+import { generateFormula } from "../formula-view.js";
 
 const PARTS = [
   ["roteiro", "Roteiro", "gancho 0–3s, escada de retenção, entrega final, CTAs, estrutura"],
@@ -127,6 +128,14 @@ async function renderDetail(main, id) {
   const running = b.status === "processando" || b.status === "pendente";
   const result = b.result || {};
   const ytUrl = b.video_id ? `https://www.youtube.com/watch?v=${b.video_id}` : b.source_url;
+  const formulaBox = h("div", { class: "fm-from-bd" });
+  const hasAI = ["roteiro", "thumbs", "titulos"].some((p) => result[p]?.output);
+  const toFormula = b.status === "pronto" && hasAI && h("button", { class: "btn-gold", type: "button" }, "Virar fórmula");
+  toFormula && toFormula.addEventListener("click", () => {
+    stopPolling();
+    generateFormula(formulaBox, "formula_de_desmonte", { breakdown_id: b.id },
+      { origin: "desmonte", breakdown_id: b.id, niche: b.niche || null });
+  });
 
   fill(main,
     backLink(),
@@ -145,8 +154,10 @@ async function renderDetail(main, id) {
           b.error && h("span", { class: "text-bad" }, ` · ${b.error}`),
           h("span", { class: "muted" }, ` · ${fmtDateTime(b.created_at)} · custo ${fmtUsd(Number(b.cost_usd))}`)),
         h("div", { class: "bd-head-actions" },
+          toFormula,
           h("a", { class: "btn-ghost", href: ytUrl, target: "_blank", rel: "noopener noreferrer" }, "Abrir no YouTube"),
           removeButton(b.id)))),
+    formulaBox,
     b.parts.map((p) => section(p, result[p], b, running)));
 
   stopPolling();

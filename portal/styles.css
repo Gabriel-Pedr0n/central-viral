@@ -396,6 +396,24 @@ a.vv-title:hover { color: var(--gold); }
 .settings-card { max-width: 760px; margin-bottom: 16px; }
 .settings-card .nf-filters { align-items: flex-end; }
 
+/* ---------- Fórmulas ---------- */
+.fm-active-bar { margin-bottom: 14px; }
+.fm-card.fm-active { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold) inset; }
+.fm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 6px; }
+.fm-actions > * { font-size: 13px; padding: 7px 12px; }
+.fm-actions .saved { background: transparent; color: var(--ok); border: 1px solid rgba(95,191,127,0.5); }
+.fm-effort.fm-baixo { color: var(--ok); border-color: rgba(95,191,127,0.5); }
+.fm-effort.fm-medio { color: var(--gold); border-color: var(--gold); }
+.fm-effort.fm-alto { color: #e8833a; border-color: #e8833a; }
+.fm-panel:empty { display: none; }
+.fm-panel { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 10px; }
+.fm-recipe { display: grid; gap: 8px; }
+.fm-adapt { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fm-adapt .nf-search { flex: 1 1 220px; }
+.fm-preview { margin-top: 12px; gap: 10px; }
+.fm-from-bd:not(:empty) { margin-bottom: 18px; }
+.fm-create { min-height: 90px; }
+
 /* ---------- Desmontar Vídeo ---------- */
 .bd-form { gap: 12px; margin-bottom: 8px; }
 .bd-parts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

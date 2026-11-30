@@ -11,6 +11,7 @@ import { renderNicheFold } from "./pages/niche-fold.js";
 import { renderNicheCalc } from "./pages/niche-calc.js";
 import { renderSettings, currentMonthUsage, aiLimits } from "./pages/settings.js";
 import { renderBreakdown } from "./pages/breakdown.js";
+import { renderFormulas } from "./pages/formulas.js";
 
 // Seções com tela própria; as demais mostram "em breve".
 const PAGES = {
@@ -22,6 +23,7 @@ const PAGES = {
   "calculadora-de-nicho": renderNicheCalc,
   "configuracoes": renderSettings,
   "desmontar-video": renderBreakdown,
+  "formulas": renderFormulas,
 };
 
 const todayPT = () =>
@@ -169,7 +171,7 @@ function renderHome(main) {
       engineCard,
       h("div", { class: "card" },
         h("div", { class: "card-label" }, "Status do projeto"),
-        h("div", { class: "card-value small" }, "Fase 4 · Desmontar Vídeo"),
+        h("div", { class: "card-value small" }, "Fase 5 · Fórmulas"),
         h("p", { class: "muted" },
           "Coleta 2x por dia (09h e 21h). Veja ",
           h("a", { href: "#/niche-finder", class: "link-gold" }, "Niche Finder"), ", ",

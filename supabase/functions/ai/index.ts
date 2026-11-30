@@ -10,6 +10,7 @@ import {
   buildDesmontar, cacheKey, DESMONTAR_FEATURES, DESMONTAR_SCHEMAS, type DesmontarFeature, parseDesmontar, PayloadError,
   SYSTEM_DESMONTAR,
 } from "./desmontar.ts";
+import { FORMULA_FEATURES, FORMULA_SCHEMA, type FormulaFeature, prepareFormula, SYSTEM_FORMULA } from "./formulas.ts";
 
 const MODEL = "claude-sonnet-5-5";
 const PROMPT_VERSION = "v1";
@@ -37,7 +38,7 @@ class HttpError extends Error {
 }
 
 // ---------------- parâmetros (whitelist) ----------------
-type Feature = "cacar_tema" | "dobra_nicho" | DesmontarFeature;
+type Feature = "cacar_tema" | "dobra_nicho" | DesmontarFeature | FormulaFeature;
 interface Params {
   mode: "nicho" | "canal";
   category: string | null;
@@ -293,6 +294,13 @@ Deno.serve(async (req) => {
       inputHash = await sha256(JSON.stringify({ feature, key: cacheKey(feature as DesmontarFeature, payload), PROMPT_VERSION, MODEL }));
       sampleSize = built.sample;
       request = { system: SYSTEM_DESMONTAR, content: built.content, schema: DESMONTAR_SCHEMAS[feature as DesmontarFeature] };
+    } else if (typeof body.feature === "string" && FORMULA_FEATURES.has(body.feature)) {
+      feature = body.feature as FormulaFeature;
+      const prep = await prepareFormula(feature as FormulaFeature, body.payload, userDb);
+      params = prep.params;
+      inputHash = await sha256(JSON.stringify({ feature, key: prep.key, PROMPT_VERSION, MODEL }));
+      sampleSize = 1;
+      request = { system: SYSTEM_FORMULA, content: prep.content, schema: FORMULA_SCHEMA };
     } else {
       const parsed = parseBody(body);
       feature = parsed.feature;

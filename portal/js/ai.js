@@ -16,6 +16,17 @@ export async function callAI(feature, params, { force = false } = {}) {
   return data;
 }
 
+/** Ferramentas que recebem `payload` (fórmulas). Mesma trava de gasto e cache. */
+export async function callAIPayload(feature, payload, { force = false } = {}) {
+  const { data, error } = await supabase.functions.invoke("ai", { body: { feature, payload, force } });
+  if (error) {
+    let msg = error.message;
+    try { msg = (await error.context.json()).error || msg; } catch { /* sem corpo JSON */ }
+    throw new Error(msg);
+  }
+  return data;
+}
+
 /** Último resultado salvo dessa ferramenta (para mostrar ao abrir a tela, sem custo). */
 export async function lastResult(feature) {
   const { data } = await supabase.from("ai_results").select("output,params,created_at,model")
