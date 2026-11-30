@@ -20,3 +20,11 @@ _DEFAULT_ORIGINS = ",".join([
 ALLOWED_ORIGINS = [
     o.strip() for o in os.getenv("ENGINE_ALLOWED_ORIGINS", _DEFAULT_ORIGINS).split(",") if o.strip()
 ]
+
+# Valores PÚBLICOS (os mesmos do portal). O motor age com o JWT do usuário; não usa chave secreta.
+SUPABASE_URL = os.getenv("SUPABASE_URL", "https://hsfpmimffnwzvnajkxkm.supabase.co").rstrip("/")
+SUPABASE_PUBLISHABLE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_yWoZGlSO1VXb65dn5Roqtw_8wJiSBW2")
+
+# Arquivos temporários (legendas, trecho de vídeo do Ritmo). Fica no .gitignore e é limpo a cada job.
+WORKSPACE = ENGINE_DIR / "workspace"
+WORKSPACE.mkdir(exist_ok=True)

@@ -6,6 +6,10 @@
 // Versões fixas: atualize de propósito (e teste) em vez de pegar a última a cada deploy.
 import Anthropic from "npm:@anthropic-ai/sdk@1.14.0";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.119.2";
+import {
+  buildDesmontar, cacheKey, DESMONTAR_FEATURES, DESMONTAR_SCHEMAS, type DesmontarFeature, parseDesmontar, PayloadError,
+  SYSTEM_DESMONTAR,
+} from "./desmontar.ts";
 
 const MODEL = "claude-sonnet-5-5";
 const PROMPT_VERSION = "v1";
@@ -33,7 +37,7 @@ class HttpError extends Error {
 }
 
 // ---------------- parâmetros (whitelist) ----------------
-type Feature = "cacar_tema" | "dobra_nicho";
+type Feature = "cacar_tema" | "dobra_nicho" | DesmontarFeature;
 interface Params {
   mode: "nicho" | "canal";
   category: string | null;
@@ -46,7 +50,7 @@ interface Params {
 function parseBody(body: unknown): { feature: Feature; params: Params; force: boolean } {
   const b = (body ?? {}) as Record<string, unknown>;
   const feature = b.feature;
-  if (feature !== "cacar_tema" && feature !== "dobra_nicho") throw new HttpError(400, "feature inválida");
+  if (feature !== "cacar_tema" && feature !== "dobra_nicho") throw new HttpError(400, "ferramenta inválida");
   const p = (b.params ?? {}) as Record<string, unknown>;
   const slug = (v: unknown) => (typeof v === "string" && /^[a-z_]{2,40}$/.test(v) ? v : null);
   const mode = p.mode === "canal" ? "canal" : "nicho";
@@ -120,7 +124,7 @@ const NOTE = {
   additionalProperties: false,
 };
 
-const SCHEMAS: Record<Feature, Record<string, unknown>> = {
+const SCHEMAS: Record<"cacar_tema" | "dobra_nicho", Record<string, unknown>> = {
   cacar_tema: {
     type: "object",
     properties: {
@@ -273,16 +277,36 @@ Deno.serve(async (req) => {
     admin.from("ai_usage").insert({ user_id: user.id, feature, model: MODEL, ...row });
 
   try {
-    const parsed = parseBody(await req.json().catch(() => ({})));
-    feature = parsed.feature;
-    const { params, force } = parsed;
+    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    let params: unknown;
+    let force = body.force === true;
+    let inputHash: string;
+    let sampleSize: number;
+    let request: { system: string; content: string | unknown[]; schema: Record<string, unknown> };
 
-    const data = await gather(userDb, params, feature);
-    if (data.outliers.length < 5) {
-      throw new HttpError(422, `poucos outliers nesse recorte (${data.outliers.length}); amplie os filtros`);
+    if (typeof body.feature === "string" && DESMONTAR_FEATURES.has(body.feature)) {
+      // dados enviados pelo motor local (validados aqui)
+      feature = body.feature as DesmontarFeature;
+      const payload = parseDesmontar(feature as DesmontarFeature, body.payload);
+      const built = buildDesmontar(feature as DesmontarFeature, payload);
+      params = { niche: payload.niche, video_id: (payload.video as { id?: string } | undefined)?.id ?? payload.target_video_id ?? null };
+      inputHash = await sha256(JSON.stringify({ feature, key: cacheKey(feature as DesmontarFeature, payload), PROMPT_VERSION, MODEL }));
+      sampleSize = built.sample;
+      request = { system: SYSTEM_DESMONTAR, content: built.content, schema: DESMONTAR_SCHEMAS[feature as DesmontarFeature] };
+    } else {
+      const parsed = parseBody(body);
+      feature = parsed.feature;
+      force = parsed.force;
+      params = parsed.params;
+      const data = await gather(userDb, parsed.params, feature);
+      if (data.outliers.length < 5) {
+        throw new HttpError(422, `poucos outliers nesse recorte (${data.outliers.length}); amplie os filtros`);
+      }
+      const ids = data.outliers.map((o) => (o as { id: string }).id);
+      inputHash = await sha256(JSON.stringify({ feature, params, ids, PROMPT_VERSION, MODEL }));
+      sampleSize = ids.length;
+      request = { system: SYSTEM, content: userPrompt(feature, parsed.params, data), schema: SCHEMAS[feature as "cacar_tema" | "dobra_nicho"] };
     }
-    const ids = data.outliers.map((o) => (o as { id: string }).id);
-    const inputHash = await sha256(JSON.stringify({ feature, params, ids, PROMPT_VERSION, MODEL }));
 
     // cache
     if (!force) {
@@ -290,7 +314,7 @@ Deno.serve(async (req) => {
         .eq("user_id", user.id).eq("feature", feature).eq("input_hash", inputHash).maybeSingle();
       if (hit) {
         await log({ status: "cache", result_id: hit.id });
-        return reply(200, { status: "ok", from_cache: true, output: hit.output, created_at: hit.created_at, cost_usd: 0, model: hit.model, sample_size: ids.length });
+        return reply(200, { status: "ok", from_cache: true, output: hit.output, created_at: hit.created_at, cost_usd: 0, model: hit.model, sample_size: sampleSize });
       }
     }
 
@@ -314,9 +338,9 @@ Deno.serve(async (req) => {
       resp = await client.messages.create({
         model: MODEL,
         max_tokens: 16000,
-        system: SYSTEM,
-        messages: [{ role: "user", content: userPrompt(feature, params, data) }],
-        output_config: { effort: "medium", format: { type: "json_schema", schema: SCHEMAS[feature] } },
+        system: request.system,
+        messages: [{ role: "user", content: request.content as Anthropic.MessageParam["content"] }],
+        output_config: { effort: "medium", format: { type: "json_schema", schema: request.schema } },
       } as Anthropic.MessageCreateParamsNonStreaming);
     } catch (e) {
       const msg = e instanceof Anthropic.APIError ? `${e.status ?? ""} ${e.message}` : String(e);
@@ -352,10 +376,10 @@ Deno.serve(async (req) => {
 
     return reply(200, {
       status: "ok", from_cache: false, output, created_at: saved?.created_at ?? new Date().toISOString(),
-      cost_usd: cost, model: resp.model, ...tokens, sample_size: ids.length,
+      cost_usd: cost, model: resp.model, ...tokens, sample_size: sampleSize,
     });
   } catch (e) {
-    if (e instanceof HttpError) return reply(e.status, { error: e.message });
+    if (e instanceof HttpError || e instanceof PayloadError) return reply(e.status, { error: e.message });
     console.error(e);
     return reply(500, { error: "erro interno" });
   }

@@ -143,6 +143,8 @@ function card(v) {
         `${timeAgo(v.published_at, { withHours: true })} · ${categoryLabel(v.yt_category)}`),
       h("div", { class: "vv-actions" },
         saveButton(v),
+        h("a", { class: "btn-ghost vv-channel-btn", href: `#/desmontar-video?video=${encodeURIComponent(v.id)}`,
+          title: "Desmontar roteiro, thumbs, títulos e ritmo (motor local)" }, "Desmontar"),
         h("a", { class: "btn-ghost vv-channel-btn", href: `#/niche-finder?canal=${encodeURIComponent(v.channel_id)}` },
           "Ver canal"))));
 }

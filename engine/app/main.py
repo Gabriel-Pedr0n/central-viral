@@ -4,11 +4,15 @@ import platform
 import shutil
 import time
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from typing import Literal
 
-from . import __version__
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from . import __version__, breakdown
 from .config import ALLOWED_ORIGINS
+from .supa import SupabaseError
 
 STARTED_AT = time.time()
 
@@ -21,7 +25,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["*"],
+    allow_headers=["authorization", "content-type"],
     allow_private_network=True,
     max_age=600,
 )
@@ -45,4 +49,39 @@ def health():
             "ffmpeg": _tool_available("ffmpeg"),
             "yt_dlp": _tool_available("yt-dlp", "yt_dlp"),
         },
+        "features": ["desmontar"],
     }
+
+
+class DesmontarIn(BaseModel):
+    url: str = Field(min_length=10, max_length=300)
+    parts: list[Literal["thumbs", "titulos", "roteiro", "ritmo"]] = Field(min_length=1, max_length=4)
+    niche: str | None = Field(default=None, max_length=200)
+
+
+def _jwt(authorization: str | None) -> str:
+    token = (authorization or "").removeprefix("Bearer ").strip()
+    if not token:
+        raise HTTPException(401, "faça login no portal")
+    return token
+
+
+@app.post("/desmontar")
+def desmontar(body: DesmontarIn, authorization: str | None = Header(default=None)):
+    """Cria o desmonte em breakdowns (com o JWT do usuário) e processa em segundo plano."""
+    try:
+        bid = breakdown.start(body.url, body.parts, body.niche, _jwt(authorization))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    except SupabaseError as e:
+        raise HTTPException(401 if e.status in (401, 403) else 502, f"Supabase: {e}") from e
+    return {"id": bid}
+
+
+@app.get("/desmontar/{bid}")
+def desmontar_status(bid: int):
+    """Progresso em memória (só deste motor). O portal lê o resultado completo no banco."""
+    job = breakdown.JOBS.get(bid)
+    if not job:
+        raise HTTPException(404, "desmonte não encontrado neste motor")
+    return job

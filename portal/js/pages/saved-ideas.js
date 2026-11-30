@@ -10,7 +10,9 @@ const STATUSES = [
   ["descartada", "Descartada"],
 ];
 const STATUS_LABEL = Object.fromEntries(STATUSES);
-const SOURCE_LABEL = { outliers: "Vídeo viral", cacar_tema: "Caçar Tema (IA)", dobra_nicho: "Dobra de Nicho (IA)" };
+const SOURCE_LABEL = {
+  outliers: "Vídeo viral", cacar_tema: "Caçar Tema (IA)", dobra_nicho: "Dobra de Nicho (IA)", desmontar: "Desmontar Vídeo (IA)",
+};
 const STORE_KEY = "cv.savedIdeas.status";
 
 let ideas = [];

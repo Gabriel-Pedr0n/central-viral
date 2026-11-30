@@ -2,3 +2,6 @@ fastapi>=0.165,<1
 starlette>=1.10
 uvicorn[standard]>=0.32,<1
 python-dotenv>=1.0,<2
+requests>=2.32,<3
+# yt-dlp muda com frequência para acompanhar o YouTube: manter atualizado
+yt-dlp>=2026.11.23

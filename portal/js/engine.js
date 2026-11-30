@@ -4,7 +4,8 @@ import { CONFIG } from "../config.js";
 let state = { online: false, info: null };
 const listeners = new Set();
 
-export const onEngineChange = (fn) => { listeners.add(fn); fn(state); };
+/** Assina mudanças do motor; devolve a função para cancelar a assinatura. */
+export const onEngineChange = (fn) => { listeners.add(fn); fn(state); return () => listeners.delete(fn); };
 
 async function check() {
   try {
@@ -33,3 +34,22 @@ export function startEngineWatch() {
 }
 
 export const recheckEngine = check;
+export const engineOnline = () => state.online;
+
+/** Chama o motor local com o JWT do usuário (o motor age no Supabase como você, com RLS). */
+export async function engineRequest(path, { method = "GET", body, token } = {}) {
+  let res;
+  try {
+    res = await fetch(`${CONFIG.engineUrl}${path}`, {
+      method,
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      targetAddressSpace: "loopback",
+    });
+  } catch {
+    throw new Error("motor desconectado: rode engine\\run.ps1 no seu PC");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `motor respondeu ${res.status}`);
+  return data;
+}
