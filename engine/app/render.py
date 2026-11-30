@@ -118,8 +118,8 @@ def assemble(workdir: Path, scenes: list[dict], narration: Path, words: list[dic
             "scene_times": times}
 
 
-def thumbnail(video: Path, at: float, text: str, out: Path, workdir: Path) -> None:
-    """Quadro do vídeo + texto grande (até 4 palavras) no terço superior."""
+def thumbnail(src: Path, at: float, text: str, out: Path, workdir: Path) -> None:
+    """Capa 1080×1920 a partir da MÍDIA ORIGINAL da cena (sem a legenda queimada) + texto centralizado no terço superior."""
     # quebra em até 2 linhas e ajusta a fonte para caber em 1080 px de largura
     words = text.upper()[:60].split()
     mid = (len(words) + 1) // 2
@@ -128,7 +128,11 @@ def thumbnail(video: Path, at: float, text: str, out: Path, workdir: Path) -> No
     size = int(min(130, 1650 / longest))
     (workdir / "thumb.txt").write_text("\n".join(l for l in lines if l), encoding="utf-8")
     font = "C\\:/Windows/Fonts/arialbd.ttf"
-    _ff(["-ss", f"{max(at, 0):.2f}", "-i", video.name, "-frames:v", "1",
-         "-vf", (f"drawtext=fontfile='{font}':textfile=thumb.txt:fontsize={size}:fontcolor=white:borderw=10:bordercolor=black:"
-                 f"x=(w-text_w)/2:y=h*0.18:line_spacing=10"),
+    seek = ["-ss", f"{max(at, 0):.2f}"] if at > 0 else []  # -ss antes de imagem estática descarta o único quadro
+    _ff([*seek, "-i", src.name, "-frames:v", "1", "-update", "1",
+         "-vf", (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                 f"drawtext=fontfile='{font}':textfile=thumb.txt:fontsize={size}:fontcolor=white:borderw=10:bordercolor=black:"
+                 f"text_align=C:x=(w-text_w)/2:y=h*0.14:line_spacing=-10"),
          "-q:v", "2", out.name], workdir)
+    if not out.exists() or out.stat().st_size == 0:
+        raise RenderError("o ffmpeg não gerou a thumb")

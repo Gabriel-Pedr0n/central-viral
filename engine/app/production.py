@@ -142,12 +142,17 @@ def make_thumb(supa: UserSupabase, pid: int, scene_idx: int, text: str) -> str:
     rd = pr.get("render") or {}
     if not rd.get("path"):
         raise ValueError("monte o vídeo antes da thumb")
-    times = rd.get("scene_times") or [[0, 1]]
-    st, en = times[min(max(scene_idx, 0), len(times) - 1)]
+    scenes = pr.get("scenes") or []
+    sc = scenes[min(max(scene_idx, 0), len(scenes) - 1)]
+    media_path = (sc.get("media") or {}).get("path")
+    if not media_path:
+        raise ValueError("essa cena não tem mídia")
     tmp = Path(tempfile.mkdtemp(dir=WORKSPACE))
     try:
-        (tmp / "final.mp4").write_bytes(supa.download(rd["path"]))
-        render.thumbnail(tmp / "final.mp4", (st + en) / 2, text, tmp / "thumb.jpg", tmp)
+        src = tmp / f"capa_src{Path(media_path).suffix}"
+        src.write_bytes(supa.download(media_path))
+        at = 1.0 if sc["media"].get("kind") == "video" else 0.0
+        render.thumbnail(src, at, text, tmp / "thumb.jpg", tmp)
         path = f"{_base(supa, pid)}/thumb.jpg"
         supa.upload(path, (tmp / "thumb.jpg").read_bytes(), "image/jpeg")
     finally:

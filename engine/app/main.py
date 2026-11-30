@@ -11,7 +11,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import __version__, breakdown, media, production, tts
+from . import __version__, breakdown, media, production, render, tts
 from .config import ALLOWED_ORIGINS
 from .supa import SupabaseError, UserSupabase
 
@@ -99,8 +99,12 @@ def _errors(fn):
         raise HTTPException(400, str(e)) from e
     except SupabaseError as e:
         raise HTTPException(401 if e.status in (401, 403) else 502, f"Supabase: {e}") from e
-    except (tts.TTSError, media.MediaError) as e:
+    except (tts.TTSError, media.MediaError, render.RenderError) as e:
         raise HTTPException(502, str(e)) from e
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001  (sem isso o navegador vê só "Failed to fetch", sem CORS)
+        raise HTTPException(500, f"erro no motor: {e.__class__.__name__}: {e}"[:300]) from e
 
 
 @app.get("/vozes")
