@@ -42,12 +42,14 @@ export function stagePesquisa(env, doc) {
   const appendLbl = doc.facts.length > 0 && h("label", { class: "small pd-doc-toggle" }, appendChk, " Acrescentar só as fontes novas, sem apagar a tabela revisada");
   const run = h("button", { class: "btn-gold", type: "button", disabled: !env.online }, doc.sources.length ? "Ler de novo e extrair fatos (IA)" : "Ler matérias e extrair fatos (IA)");
   run.addEventListener("click", async () => {
-    const list = [...new Set(urls.value.split(/\s+/).map((u) => u.trim()).filter((u) => /^https?:\/\//.test(u)))].slice(0, 8);
+    const list = [...new Set(urls.value.split(/\s+/).map((u) => u.trim()).filter((u) => /^https?:\/\//.test(u)))];
     if (!list.length) { say(m, "Cole ao menos uma URL que comece com http(s)://", true); return; }
     const append = appendChk.checked;
     const known = new Map(doc.sources.map((s) => [s.url, s.status]));
     const send = append ? list.filter((u) => !["lido", "colado"].includes(known.get(u)) || pasteBoxes[u]?.value.trim()) : list;
     if (!send.length) { say(m, "Nenhuma fonte nova para ler.", true); return; }
+    // o limite de 8 vale para o que vai ser lido agora, não para a lista inteira
+    if (send.length > 8) { say(m, `São ${send.length} fontes para ler; o limite é 8 por vez.`, true); return; }
     const pasted = Object.fromEntries(Object.entries(pasteBoxes).map(([u, t]) => [u, t.value.trim()]).filter(([, t]) => t.split(/\s+/).length >= 50));
     run.disabled = true; say(m, "Lendo as matérias (respeitando robots.txt e paywall) e extraindo fatos… até 2 minutos.");
     try {
