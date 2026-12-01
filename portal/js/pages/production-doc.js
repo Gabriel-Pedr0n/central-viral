@@ -16,7 +16,16 @@ const BLOCKED = /\b(nc|nd)\b|non[\s-]*commercial|no[\s-]*deriv|fair\s*use|all ri
 
 const msg = () => h("div", { class: "ai-status small" });
 const say = (el, t, bad = false) => { el.className = `ai-status small ${bad ? "text-bad" : "muted"}`; el.textContent = t; };
-const upd = async (table, id, data) => { const { error } = await supabase.from(table).update(data).eq("id", id); if (error) throw error; };
+// Grava e confirma: com RLS, um update bloqueado não dá erro, só altera 0 linhas. Por isso pedimos as linhas de volta.
+const upd = async (table, id, data) => {
+  const { data: rows, error } = await supabase.from(table).update(data).eq("id", id).select("id");
+  if (error) throw new Error(`não gravou: ${error.message}`);
+  if (!rows?.length) throw new Error("não gravou: nenhuma linha alterada (sessão expirada ou sem permissão). Recarregue a página e entre de novo.");
+};
+// Executa a gravação; se falhar, mostra o erro e desfaz o que o usuário mudou na tela.
+const guard = async (box, fn, undo) => {
+  try { await fn(); return true; } catch (e) { undo?.(); say(box, e.message, true); box.scrollIntoView?.({ block: "nearest" }); return false; }
+};
 
 // pessoa que exige confirmação: suspeito ou acusado (sem condenação)
 export const needsConfirm = (p) => p.role === "suspeito" || p.role === "acusado";
@@ -87,18 +96,27 @@ export function stagePesquisa(env, doc) {
     const kind = h("select", { disabled: approved, "aria-label": "Tipo" }, Object.entries(KINDS).map(([k, l]) => h("option", { value: k, selected: k === f.kind }, l)));
     const attr = h("input", { class: "nf-search", maxlength: 200, value: f.attribution || "", placeholder: "atribuição (ex.: segundo a polícia)", disabled: approved });
     const del = !approved && h("button", { class: "btn-ghost bd-copy", type: "button", title: "Remover fato" }, "✕");
-    const save = async (extra = {}) => {
+    const rowMsg = msg();
+    const undo = () => { chk.checked = f.approved; txt.value = f.fact; kind.value = f.kind; attr.value = f.attribution || ""; };
+    const save = () => {
       const edited = txt.value.trim() !== f.fact || kind.value !== f.kind || (attr.value.trim() || null) !== (f.attribution || null);
-      await upd("production_facts", f.id, { fact: txt.value.trim(), kind: kind.value, attribution: attr.value.trim() || null, approved: chk.checked, edited: f.edited || edited, ...extra });
+      return guard(rowMsg, () => upd("production_facts", f.id, { fact: txt.value.trim(), kind: kind.value, attribution: attr.value.trim() || null, approved: chk.checked, edited: f.edited || edited }), undo);
     };
     [txt, attr].forEach((el) => el.addEventListener("change", () => save()));
-    [kind, chk].forEach((el) => el.addEventListener("change", () => save().then(() => env.reload())));
-    del && del.addEventListener("click", async () => { await supabase.from("production_facts").delete().eq("id", f.id); env.reload(); });
+    [kind, chk].forEach((el) => el.addEventListener("change", async () => { if (await save()) env.reload(); }));
+    del && del.addEventListener("click", async () => {
+      const ok = await guard(rowMsg, async () => {
+        const { data: rows, error } = await supabase.from("production_facts").delete().eq("id", f.id).select("id");
+        if (error) throw new Error(`não apagou: ${error.message}`);
+        if (!rows?.length) throw new Error("não apagou: nenhuma linha alterada (sessão expirada ou sem permissão).");
+      });
+      if (ok) env.reload();
+    });
     return h("div", { class: `pd-fact ${f.approved ? "on" : ""}` },
       h("div", { class: "pd-fact-id small muted" }, `#${f.id}`), chk,
       h("div", { class: "pd-fact-main" }, txt,
         f.quote && h("div", { class: "small" }, `Citação: “${f.quote}”`),
-        h("div", { class: "nf-filters" }, kind, attr, h("span", { class: "small muted" }, `Fonte: ${srcName(f.source_id)}${f.manual ? " · manual" : ""}${f.edited ? " · editado" : ""}`))),
+        h("div", { class: "nf-filters" }, kind, attr, h("span", { class: "small muted" }, `Fonte: ${srcName(f.source_id)}${f.manual ? " · manual" : ""}${f.edited ? " · editado" : ""}`)), rowMsg),
       del);
   });
 
@@ -121,9 +139,11 @@ export function stagePesquisa(env, doc) {
     const alive = h("select", { disabled: approved, "aria-label": "Viva?" },
       [["sim", "viva", true], ["nao", "falecida", false], ["?", "não se sabe", null]].map(([v, l, b]) => h("option", { value: v, selected: p.alive === b }, l)));
     const conf = h("input", { type: "checkbox", checked: p.confirmed, disabled: approved });
+    const rowMsg = msg();
+    const undo = () => { role.value = p.role; alive.value = p.alive === true ? "sim" : p.alive === false ? "nao" : "?"; conf.checked = p.confirmed; };
     const save = async () => {
-      await upd("production_people", p.id, { role: role.value, alive: alive.value === "sim" ? true : alive.value === "nao" ? false : null, confirmed: conf.checked });
-      env.reload();
+      const ok = await guard(rowMsg, () => upd("production_people", p.id, { role: role.value, alive: alive.value === "sim" ? true : alive.value === "nao" ? false : null, confirmed: conf.checked }), undo);
+      if (ok) env.reload();
     };
     [role, alive, conf].forEach((el) => el.addEventListener("change", save));
     const must = needsConfirm(p);
@@ -131,18 +151,21 @@ export function stagePesquisa(env, doc) {
       h("strong", { class: "small" }, p.name), role, alive,
       h("span", { class: "small muted" }, p.legal_status || ""),
       must ? h("label", { class: "small" }, conf, " Confirmo: será tratado como suspeito/acusado, sem afirmar culpa")
-        : h("span", { class: "small muted" }, "sem confirmação necessária"));
+        : h("span", { class: "small muted" }, "sem confirmação necessária"), rowMsg);
   });
 
   const nApproved = doc.facts.filter((f) => f.approved).length;
   const approve = h("button", { class: "btn-gold", type: "button", disabled: approved || !nApproved || pending.length > 0 },
     approved ? "Tabela aprovada ✓" : `Aprovar tabela (${nApproved} fatos)`);
   approve.addEventListener("click", async () => {
-    await upd("productions", pr.id, { facts_approved_at: new Date().toISOString() });
-    env.reload();
+    approve.disabled = true;
+    if (await guard(m, () => upd("productions", pr.id, { facts_approved_at: new Date().toISOString() }))) env.reload();
+    else approve.disabled = false;
   });
   const reopen = approved && h("button", { class: "btn-ghost bd-copy", type: "button" }, "Reabrir para editar");
-  reopen && reopen.addEventListener("click", async () => { await upd("productions", pr.id, { facts_approved_at: null }); env.reload(); });
+  reopen && reopen.addEventListener("click", async () => {
+    if (await guard(m, () => upd("productions", pr.id, { facts_approved_at: null }))) env.reload();
+  });
 
   const status = approved ? "pronto" : doc.facts.length ? "revisar" : "pendente";
   return h("section", { class: "card bd-section pd-stage" },
