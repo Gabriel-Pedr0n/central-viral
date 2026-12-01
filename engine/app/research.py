@@ -99,7 +99,7 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def research(supa: UserSupabase, pid: int, urls: list[str], pasted: dict[str, str]) -> dict:
+def research(supa: UserSupabase, pid: int, urls: list[str], pasted: dict[str, str], append: bool = False) -> dict:
     """Lê as URLs (ou usa o texto colado), extrai fatos pela IA e grava fontes/fatos/pessoas. Não salva o texto."""
     uid = supa.user_id()
     pr = supa.get_production(pid)
@@ -145,10 +145,17 @@ def research(supa: UserSupabase, pid: int, urls: list[str], pasted: dict[str, st
     out = ai["output"]
     ref_to_src = {a["ref"]: a["source_id"] for a in articles}
 
-    # substitui os fatos não-manuais e não-editados anteriores
-    supa.s.delete(f"{supa.rest}/production_facts", params={"production_id": f"eq.{pid}", "manual": "eq.false", "edited": "eq.false"}, timeout=30)
+    start = 0
+    if append:
+        # acrescenta: mantém a tabela revisada e continua a numeração
+        r = supa.s.get(f"{supa.rest}/production_facts", params={"production_id": f"eq.{pid}", "select": "position", "order": "position.desc", "limit": 1}, timeout=30)
+        supa._check(r)
+        start = (r.json()[0]["position"] + 1) if r.json() else 0
+    else:
+        # substitui os fatos não-manuais e não-editados anteriores
+        supa.s.delete(f"{supa.rest}/production_facts", params={"production_id": f"eq.{pid}", "manual": "eq.false", "edited": "eq.false"}, timeout=30)
     facts = []
-    for i, f in enumerate(out.get("fatos", [])):
+    for i, f in enumerate(out.get("fatos", []), start=start):
         sid = ref_to_src.get(int(f.get("fonte") or 0))
         if not sid:
             continue  # fato sem fonte válida é descartado
@@ -164,8 +171,9 @@ def research(supa: UserSupabase, pid: int, urls: list[str], pasted: dict[str, st
                "alive": {"sim": True, "nao": False}.get(p.get("viva")), "legal_status": (p.get("situacao") or "")[:300] or None}
               for p in out.get("pessoas", []) if p.get("nome")]
     if people:
+        # em modo acrescentar, pessoa já existente não é sobrescrita (a revisão do usuário vale)
         r = supa.s.post(f"{supa.rest}/production_people", params={"on_conflict": "production_id,name"}, json=people,
-                        headers={"Prefer": "resolution=merge-duplicates,return=minimal"}, timeout=30)
+                        headers={"Prefer": f"resolution={'ignore' if append else 'merge'}-duplicates,return=minimal"}, timeout=30)
         supa._check(r)
     supa.update_production(pid, {"facts_approved_at": None})
     return {"sources": summary, "facts": len(facts), "people": len(people), "contradicoes": out.get("contradicoes", []),

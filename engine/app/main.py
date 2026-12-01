@@ -190,10 +190,11 @@ def aprovar(pid: int, body: AprovarIn, authorization: str | None = Header(defaul
 class FontesIn(BaseModel):
     urls: list[str] = Field(min_length=1, max_length=8)
     pasted: dict[str, str] = Field(default_factory=dict)  # url -> texto colado à mão (não é salvo)
+    append: bool = False  # acrescenta fatos sem apagar a tabela revisada
 
 
 @app.post("/documental/{pid}/fontes")
 def documental_fontes(pid: int, body: FontesIn, authorization: str | None = Header(default=None)):
     supa = UserSupabase(_jwt(authorization))
     pasted = {k: v[:40000] for k, v in body.pasted.items()}
-    return _errors(lambda: research.research(supa, pid, [u.strip() for u in body.urls if u.strip()], pasted))
+    return _errors(lambda: research.research(supa, pid, [u.strip() for u in body.urls if u.strip()], pasted, body.append))

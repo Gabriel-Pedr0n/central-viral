@@ -18,8 +18,8 @@ const msg = () => h("div", { class: "ai-status small" });
 const say = (el, t, bad = false) => { el.className = `ai-status small ${bad ? "text-bad" : "muted"}`; el.textContent = t; };
 const upd = async (table, id, data) => { const { error } = await supabase.from(table).update(data).eq("id", id); if (error) throw error; };
 
-// pessoa que exige confirmação: viva (ou desconhecido) e sem condenação
-export const needsConfirm = (p) => p.alive !== false && p.role !== "condenado";
+// pessoa que exige confirmação: suspeito ou acusado (sem condenação)
+export const needsConfirm = (p) => p.role === "suspeito" || p.role === "acusado";
 
 export async function loadDoc(pid) {
   const [{ data: sources }, { data: facts }, { data: people }] = await Promise.all([
@@ -38,14 +38,20 @@ export function stagePesquisa(env, doc) {
   const urls = h("textarea", { class: "si-note", rows: 4, placeholder: "Cole as URLs das matérias, uma por linha (até 8)" });
   urls.value = doc.sources.map((s) => s.url).join("\n");
   const pasteBoxes = {};
+  const appendChk = h("input", { type: "checkbox", checked: doc.facts.length > 0 });
+  const appendLbl = doc.facts.length > 0 && h("label", { class: "small pd-doc-toggle" }, appendChk, " Acrescentar só as fontes novas, sem apagar a tabela revisada");
   const run = h("button", { class: "btn-gold", type: "button", disabled: !env.online }, doc.sources.length ? "Ler de novo e extrair fatos (IA)" : "Ler matérias e extrair fatos (IA)");
   run.addEventListener("click", async () => {
     const list = [...new Set(urls.value.split(/\s+/).map((u) => u.trim()).filter((u) => /^https?:\/\//.test(u)))].slice(0, 8);
     if (!list.length) { say(m, "Cole ao menos uma URL que comece com http(s)://", true); return; }
+    const append = appendChk.checked;
+    const known = new Map(doc.sources.map((s) => [s.url, s.status]));
+    const send = append ? list.filter((u) => !["lido", "colado"].includes(known.get(u)) || pasteBoxes[u]?.value.trim()) : list;
+    if (!send.length) { say(m, "Nenhuma fonte nova para ler.", true); return; }
     const pasted = Object.fromEntries(Object.entries(pasteBoxes).map(([u, t]) => [u, t.value.trim()]).filter(([, t]) => t.split(/\s+/).length >= 50));
     run.disabled = true; say(m, "Lendo as matérias (respeitando robots.txt e paywall) e extraindo fatos… até 2 minutos.");
     try {
-      const r = await env.engine(`/documental/${pr.id}/fontes`, { method: "POST", body: { urls: list, pasted } });
+      const r = await env.engine(`/documental/${pr.id}/fontes`, { method: "POST", body: { urls: send, pasted, append } });
       if (r.cost_usd) await upd("productions", pr.id, { ai_cost_usd: Number(pr.ai_cost_usd) + Number(r.cost_usd) });
       sessionStorage.setItem(`doc-contra-${pr.id}`, JSON.stringify(r.contradicoes || []));
       env.reload();
@@ -141,7 +147,7 @@ export function stagePesquisa(env, doc) {
     h("div", { class: "bd-section-head" }, h("h2", { class: "ai-group-title" }, "0 · Pesquisa e fontes"),
       h("span", { class: `pd-st pd-${status}` }, { pronto: "Pronto", revisar: "Revisar", pendente: "Pendente" }[status])),
     h("p", { class: "small muted" }, "O motor lê só o texto das matérias para pesquisa, respeitando robots.txt e paywall. O texto integral nunca é salvo nem republicado: ficam só os fatos curtos com a fonte. ~US$ 0,02–0,05 por matéria."),
-    !approved && [urls, h("div", { class: "ai-actions" }, run)], m,
+    !approved && [urls, h("div", { class: "ai-actions" }, run, appendLbl)], m,
     sourceList,
     contra.length > 0 && h("div", { class: "pd-gate" }, h("strong", { class: "small" }, "Contradições entre fontes: "), h("ul", { class: "ai-list small" }, contra.map((c) => h("li", {}, c)))),
     doc.facts.length > 0 && [
@@ -151,7 +157,7 @@ export function stagePesquisa(env, doc) {
     ],
     doc.people.length > 0 && [
       h("div", { class: "card-label" }, "Pessoas citadas"),
-      pending.length > 0 && h("div", { class: "small text-bad" }, `Confirme ${pending.length} pessoa(s) viva(s) sem condenação para liberar o roteiro.`),
+      pending.length > 0 && h("div", { class: "small text-bad" }, `Confirme ${pending.length} suspeito(s)/acusado(s) para liberar o roteiro.`),
       peopleRows,
     ],
     doc.facts.length > 0 && h("div", { class: "ai-actions" }, approve, reopen),
