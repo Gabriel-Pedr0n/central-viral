@@ -39,6 +39,57 @@ export async function loadDoc(pid) {
   return { sources: sources || [], facts: facts || [], people: people || [] };
 }
 
+// ======================= repetidos (sem IA) =======================
+// Dois fatos são "repetidos" quando dividem uma âncora (número, data/ano ou nome próprio raro)
+// e têm texto parecido. Nomes que aparecem em mais de 25% dos fatos não contam como âncora.
+const STOP = new Set("para pela pelo como mais entre sobre depois antes quando onde cada esse essa este esta isso que com sem uma uns umas dos das nos nas aos foi era ser sua seu suas seus tinha ter havia segundo".split(" "));
+const MONTHS = new Set("janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro".split(" "));
+const norm = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+function factFeatures(fact) {
+  const nums = (fact.match(/\d+(?:[.,]\d+)?/g) || []).map((n) => Number(n.replace(",", ".")));
+  // nomes próprios: palavras com inicial maiúscula fora do começo de frase
+  const names = new Set();
+  fact.split(/(?<=[.!?])\s+/).forEach((sent) => sent.split(/\s+/).slice(1).forEach((w) => {
+    const c = w.replace(/[^\p{L}-]/gu, "");
+    if (c.length >= 3 && /^\p{Lu}/u.test(c) && !MONTHS.has(norm(c))) names.add(norm(c));
+  }));
+  const months = new Set(norm(fact).split(/\W+/).filter((w) => MONTHS.has(w)));
+  const words = new Set(norm(fact).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !STOP.has(w)));
+  return { nums, names, months, words };
+}
+const nearNum = (a, b) => a === b || (a >= 10 && b >= 10 && Math.abs(a - b) / Math.max(a, b) <= 0.1);
+export function findDuplicates(facts, { people = [], nameShare = 0.25, minOverlap = 0.35 } = {}) {
+  const feats = facts.map((f) => ({ f, ...factFeatures(f.fact) }));
+  // um nome visto no meio de qualquer frase também conta quando abre outra frase ("Nancy Anderson foi…")
+  const known = new Set(feats.flatMap((x) => [...x.names]));
+  feats.forEach((x) => { x.words.forEach((w) => { if (known.has(w)) x.names.add(w); }); });
+  const count = new Map();
+  feats.forEach((x) => x.names.forEach((n) => count.set(n, (count.get(n) || 0) + 1)));
+  const common = new Set([...count].filter(([, c]) => c / Math.max(facts.length, 1) > nameShare).map(([n]) => n));
+  // pessoas da tabela: conta fatos que citam QUALQUER parte do nome; se passar de 25%, o nome inteiro sai das âncoras
+  people.forEach((p) => {
+    const parts = norm(p.name).split(/[^a-z]+/).filter((w) => w.length >= 3);
+    const hits = feats.filter((x) => parts.some((w) => x.names.has(w) || x.words.has(w))).length;
+    if (parts.length && hits / Math.max(facts.length, 1) > nameShare) parts.forEach((w) => common.add(w));
+  });
+  feats.forEach((x) => { common.forEach((n) => x.words.delete(n)); x.rare = new Set([...x.names].filter((n) => !common.has(n))); });
+  const pairs = [];
+  for (let i = 0; i < feats.length; i++) for (let j = i + 1; j < feats.length; j++) {
+    const a = feats[i], b = feats[j];
+    const why = [];
+    const numPair = a.nums.flatMap((n) => b.nums.filter((m) => nearNum(n, m)).map((m) => n === m ? `${n}` : `${n}/${m}`));
+    if (numPair.length) why.push(`mesmo número: ${[...new Set(numPair)].join(", ")}`);
+    const nm = [...a.rare].filter((n) => b.rare.has(n));
+    if (nm.length) why.push(`mesmo nome: ${nm.join(", ")}`);
+    if (!why.length) continue;
+    const inter = [...a.words].filter((w) => b.words.has(w)).length;
+    const overlap = inter / Math.max(1, Math.min(a.words.size, b.words.size));
+    if (overlap >= minOverlap) pairs.push({ a: a.f.id, b: b.f.id, why: `${why.join(" · ")} · ${Math.round(overlap * 100)}% de palavras em comum` });
+  }
+  const dupIds = new Set(pairs.flatMap((p) => [p.a, p.b]));
+  return { pairs, dupIds, common: [...common] };
+}
+
 // ======================= 0 · Pesquisa e fontes =======================
 export function stagePesquisa(env, doc) {
   const { pr } = env;
@@ -90,8 +141,15 @@ export function stagePesquisa(env, doc) {
   try { contra = JSON.parse(sessionStorage.getItem(`doc-contra-${pr.id}`) || "[]"); } catch { /* vazio */ }
 
   // ---- tabela de fatos ----
+  const dups = findDuplicates(doc.facts, { people: doc.people });
+  const pairOf = new Map();
+  dups.pairs.forEach((p, i) => { [p.a, p.b].forEach((id) => { if (!pairOf.has(id)) pairOf.set(id, []); pairOf.get(id).push({ n: i + 1, other: id === p.a ? p.b : p.a, why: p.why }); }); });
+  const showDups = sessionStorage.getItem(`doc-dups-${pr.id}`) === "1";
+  const sel = new Map(); // id -> checkbox de seleção (não grava nada)
   const factRows = doc.facts.map((f) => {
-    const chk = h("input", { type: "checkbox", checked: f.approved, disabled: approved, "aria-label": "Aprovar fato" });
+    const pick = h("input", { type: "checkbox", disabled: approved, "aria-label": "Selecionar para ação em massa", class: "pd-pick" });
+    sel.set(f.id, pick);
+    const chk = h("input", { type: "checkbox", checked: f.approved, disabled: approved, "aria-label": "Aprovar fato", title: "Aprovado" });
     const txt = h("textarea", { class: "si-note pd-fact-txt", rows: 2, maxlength: 600, disabled: approved }); txt.value = f.fact;
     const kind = h("select", { disabled: approved, "aria-label": "Tipo" }, Object.entries(KINDS).map(([k, l]) => h("option", { value: k, selected: k === f.kind }, l)));
     const attr = h("input", { class: "nf-search", maxlength: 200, value: f.attribution || "", placeholder: "atribuição (ex.: segundo a polícia)", disabled: approved });
@@ -112,13 +170,63 @@ export function stagePesquisa(env, doc) {
       });
       if (ok) env.reload();
     });
-    return h("div", { class: `pd-fact ${f.approved ? "on" : ""}` },
-      h("div", { class: "pd-fact-id small muted" }, `#${f.id}`), chk,
-      h("div", { class: "pd-fact-main" }, txt,
+    const pairs = pairOf.get(f.id) || [];
+    const badge = pairs.length > 0 && h("div", { class: `small ${showDups && !f.approved ? "pd-warn" : "muted"}` },
+      pairs.map((p) => `Par ${p.n} com #${p.other} (${p.why})`).join(" · "), showDups && !f.approved ? " — escolha qual versão fica" : "");
+    return h("div", { class: `pd-fact ${f.approved ? "on" : ""} ${showDups && pairs.length && !f.approved ? "pd-missing" : ""}`, id: `fato-${f.id}` },
+      h("div", { class: "pd-fact-id small muted" }, `#${f.id}`, h("br"), pick), chk,
+      h("div", { class: "pd-fact-main" }, badge, txt,
         f.quote && h("div", { class: "small" }, `Citação: “${f.quote}”`),
         h("div", { class: "nf-filters" }, kind, attr, h("span", { class: "small muted" }, `Fonte: ${srcName(f.source_id)}${f.manual ? " · manual" : ""}${f.edited ? " · editado" : ""}`)), rowMsg),
       del);
   });
+
+  // ---- aprovação em massa ----
+  const bulkMsg = msg();
+  const last = sessionStorage.getItem(`doc-bulk-${pr.id}`);
+  if (last) { say(bulkMsg, last); sessionStorage.removeItem(`doc-bulk-${pr.id}`); }
+  const all = h("input", { type: "checkbox", disabled: approved, "aria-label": "Marcar todos" });
+  const btnSel = h("button", { class: "btn-ghost", type: "button", disabled: approved }, "Aprovar marcados (0)");
+  const btnAll = h("button", { class: "btn-ghost", type: "button", disabled: approved }, `Aprovar todos (${doc.facts.length})`);
+  const btnUniq = h("button", { class: "btn-ghost", type: "button", disabled: approved }, "Aprovar todos exceto repetidos");
+  const confirmBox = h("div", { class: "ai-actions" });
+  const picked = () => [...sel].filter(([, c]) => c.checked).map(([id]) => id);
+  const refreshCount = () => { btnSel.textContent = `Aprovar marcados (${picked().length})`; all.checked = picked().length === sel.size && sel.size > 0; };
+  sel.forEach((c) => c.addEventListener("change", refreshCount));
+  all.addEventListener("change", () => { sel.forEach((c) => { c.checked = all.checked; }); refreshCount(); });
+
+  // grava approved=true só nos ids pedidos; confere quantas linhas mudaram; relê do banco
+  const bulkApprove = async (ids, result) => {
+    const ok = await guard(bulkMsg, async () => {
+      const { data: rows, error } = await supabase.from("production_facts").update({ approved: true })
+        .eq("production_id", pr.id).in("id", ids).select("id");
+      if (error) throw new Error(`não gravou: ${error.message}`);
+      if ((rows?.length || 0) !== ids.length) throw new Error(`não gravou: ${rows?.length || 0} de ${ids.length} fatos alterados (sessão expirada ou sem permissão). Recarregue a página e entre de novo.`);
+    });
+    if (!ok) { fill(confirmBox); return; }
+    sessionStorage.setItem(`doc-bulk-${pr.id}`, result);
+    env.reload();
+  };
+  const ask = (ids, label, result, onOk) => {
+    if (!ids.length) { say(bulkMsg, "Nenhum fato para aprovar.", true); return; }
+    const yes = h("button", { class: "btn-gold", type: "button" }, `Confirmar: aprovar ${ids.length} fato(s)`);
+    const no = h("button", { class: "btn-ghost", type: "button" }, "Cancelar");
+    yes.addEventListener("click", () => { yes.disabled = no.disabled = true; onOk?.(); bulkApprove(ids, result); });
+    no.addEventListener("click", () => fill(confirmBox));
+    fill(confirmBox, h("span", { class: "small" }, label), yes, no);
+  };
+  btnSel.addEventListener("click", () => { const ids = picked(); ask(ids, `Aprovar ${ids.length} fato(s) marcado(s)?`, `${ids.length} aprovados (marcados).`); });
+  btnAll.addEventListener("click", () => { const ids = doc.facts.map((f) => f.id); ask(ids, `Aprovar todos os ${ids.length} fatos?`, `${ids.length} aprovados.`); });
+  btnUniq.addEventListener("click", () => {
+    const ids = doc.facts.filter((f) => !dups.dupIds.has(f.id)).map((f) => f.id);
+    const rep = doc.facts.length - ids.length;
+    ask(ids, `Aprovar ${ids.length} fatos únicos e deixar ${rep} repetidos (${dups.pairs.length} pares) para você escolher?`,
+      `${ids.length} aprovados, ${rep} repetidos para revisar (${dups.pairs.length} pares destacados).`,
+      () => sessionStorage.setItem(`doc-dups-${pr.id}`, "1"));
+  });
+  const bulkBar = !approved && doc.facts.length > 0 && h("div", { class: "pd-bulk" },
+    h("label", { class: "small pd-doc-toggle" }, all, " Marcar todos"), btnSel, btnAll, btnUniq,
+    h("span", { class: "small muted" }, `${dups.pairs.length} par(es) parecidos detectados`), confirmBox, bulkMsg);
 
   // fato manual
   const addTxt = h("input", { class: "nf-search", maxlength: 600, placeholder: "Adicionar fato à mão (precisa de uma fonte)" });
@@ -177,7 +285,7 @@ export function stagePesquisa(env, doc) {
     contra.length > 0 && h("div", { class: "pd-gate" }, h("strong", { class: "small" }, "Contradições entre fontes: "), h("ul", { class: "ai-list small" }, contra.map((c) => h("li", {}, c)))),
     doc.facts.length > 0 && [
       h("div", { class: "card-label" }, `Tabela Fato → Fonte (${nApproved} de ${doc.facts.length} aprovados) — o roteiro só usa os aprovados`),
-      factRows,
+      bulkBar, factRows,
       !approved && doc.sources.length > 0 && h("div", { class: "nf-filters" }, addTxt, addSrc, addBtn),
     ],
     doc.people.length > 0 && [

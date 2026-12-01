@@ -468,6 +468,9 @@ a.vv-title:hover { color: var(--gold); }
 .pd-fact select, .pd-person select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font: 12.5px var(--sans); }
 .pd-person { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
 .pd-credit { display: grid; gap: 6px; padding: 6px 0; }
+.pd-bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; position: sticky; top: 0; background: var(--panel); z-index: 2; }
+.pd-bulk .ai-status { flex-basis: 100%; }
+.pd-pick { margin-top: 4px; }
 @media (max-width: 640px) { .pd-fact { grid-template-columns: 20px minmax(0, 1fr); } .pd-fact-id, .pd-fact > button { display: none; } }
 
 /* ---------- Fórmulas ---------- */
