@@ -58,8 +58,28 @@ export async function renderSettings(main, ctx) {
       h("p", { class: "small" },
         `Este mês: ${fmtUsd(Number(usage.cost_usd))} gastos · ${fmtInt(usage.paid_calls)} chamadas pagas · `,
         `${fmtInt(usage.cache_hits)} do cache · ${fmtInt(usage.refusals)} recusadas.`)),
+    narrationCard(ctx),
     h("div", { class: "card settings-card" },
       h("div", { class: "card-label" }, "RPM da Calculadora"),
       h("p", { class: "small" }, "A tabela de RPM estimado fica na ",
         h("a", { href: "#/calculadora-de-nicho", class: "link-gold" }, "Calculadora de Nicho"), ".")));
+}
+
+// Interruptor do ElevenLabs: desligado por padrão. Desligado, o motor recusa qualquer chamada (nada é gasto).
+function narrationCard(ctx) {
+  const chk = h("input", { type: "checkbox" });
+  const msg = h("span", { class: "small" });
+  supabase.from("settings").select("value").eq("key", "narracao.elevenlabs").maybeSingle()
+    .then(({ data }) => { chk.checked = data?.value?.enabled === true; });
+  chk.addEventListener("change", async () => {
+    const { error } = await supabase.from("settings").upsert(
+      { user_id: ctx.session.user.id, key: "narracao.elevenlabs", value: { enabled: chk.checked } }, { onConflict: "user_id,key" });
+    msg.className = error ? "small text-bad" : "small text-ok";
+    msg.textContent = error ? `erro: ${error.message}` : chk.checked ? "ligado ✓ (precisa de ELEVENLABS_API_KEY no engine/.env e créditos)" : "desligado ✓";
+  });
+  return h("div", { class: "card settings-card" },
+    h("div", { class: "card-label" }, "Narração"),
+    h("p", { class: "muted small" }, "Padrão: upload do áudio gravado em qualquer ferramenta. O motor transcreve localmente (Whisper, grátis) e alinha com o roteiro. ",
+      "A voz provisória do Windows serve só para testar ritmo e montagem."),
+    h("label", { class: "small" }, chk, " Ligar a API do ElevenLabs (gasta créditos; contador de créditos só aparece nesse modo)"), " ", msg);
 }

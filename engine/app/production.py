@@ -1,4 +1,4 @@
-"""Produção de Shorts: narração (ElevenLabs), mídia das cenas (Pixabay/Wikimedia → baixada → Storage), montagem e thumb.
+"""Produção de Shorts: narração (ElevenLabs, só com o interruptor ligado; o padrão é upload em narration.py), mídia das cenas (Pixabay/Wikimedia → baixada → Storage), montagem e thumb.
 Tudo é feito com o JWT do usuário; os arquivos ficam no bucket privado `producoes/<user_id>/<produção>/`."""
 from __future__ import annotations
 
@@ -28,6 +28,8 @@ def full_text(pr: dict) -> str:
 
 # ---------- narração ----------
 def narrate(supa: UserSupabase, pid: int, voice_id: str) -> dict:
+    if not supa.elevenlabs_enabled():
+        raise ValueError("ElevenLabs desligado (Configurações → Narração). Nenhuma chamada foi feita.")
     pr = supa.get_production(pid)
     text = full_text(pr)
     if not text or (pr["stage_status"].get("roteiro") != "pronto"):
@@ -37,7 +39,8 @@ def narrate(supa: UserSupabase, pid: int, voice_id: str) -> dict:
         audio, words, dur = tts.synthesize(text, voice_id)
         path = f"{_base(supa, pid)}/narracao.mp3"
         supa.upload(path, audio, "audio/mpeg")
-        nar = {"path": path, "duration_s": dur, "words": words, "voice_id": voice_id, "chars": len(text)}
+        nar = {"path": path, "duration_s": dur, "words": words, "voice_id": voice_id, "chars": len(text),
+               "source": "elevenlabs", "provisional": False}
         supa.set_stage(pid, "narracao", "pronto",
                        extra={"narration": nar, "tts_chars": (pr.get("tts_chars") or 0) + len(text)})
         return {"duration_s": dur, "chars": len(text), "words": len(words)}
@@ -106,8 +109,10 @@ def list_music() -> list[str]:
 def start_render(supa: UserSupabase, pid: int, music: dict | None, volume_db: float) -> None:
     pr = supa.get_production(pid)
     st = pr["stage_status"]
-    if st.get("narracao") != "pronto" or st.get("visual") != "pronto":
-        raise ValueError("narração e visual precisam estar prontos")
+    if st.get("narracao") not in ("pronto", "revisar") or not (pr.get("narration") or {}).get("path"):
+        raise ValueError("envie o áudio da narração antes de montar (sem áudio, use a Prévia muda)")
+    if st.get("visual") != "pronto":
+        raise ValueError("o visual precisa estar pronto")
     if music and music.get("source") == "pasta" and music.get("name") not in list_music():
         raise ValueError("música não encontrada em engine/musicas")
     supa.set_stage(pid, "montagem", "gerando")
@@ -135,12 +140,16 @@ def _render_job(supa: UserSupabase, pid: int, music: dict | None, volume_db: flo
             mfile = tmp / ("musica" + Path(music["path"]).suffix)
             mfile.write_bytes(supa.download(music["path"]))
         out = tmp / "final.mp4"
-        info = render.assemble(tmp, scenes, tmp / "narracao.mp3", nar["words"], nar["duration_s"], mfile, volume_db, out)
+        times = (pr.get("alignment") or {}).get("scene_times") if nar.get("source") != "elevenlabs" else None
+        if times and len(times) != len(scenes):
+            times = None
+        info = render.assemble(tmp, scenes, tmp / "narracao.mp3", nar["words"], nar["duration_s"], mfile, volume_db, out, times)
         path = f"{_base(supa, pid)}/final.mp4"
         supa.upload(path, out.read_bytes(), "video/mp4")
         supa.set_stage(pid, "montagem", "pronto", extra={
             "render": {"path": path, **info},
             "music": music and {**music, "volume_db": volume_db},
+            "publish": {**(pr.get("publish") or {}), "provisional_voice": bool(nar.get("provisional"))},
         })
     except Exception as e:  # noqa: BLE001
         try:
@@ -182,6 +191,9 @@ DIVERGENCE = 0.30  # cena de clipe com duração real >30% diferente da estimada
 
 
 def start_approve(supa: UserSupabase, pid: int, voice_id: str, music: dict | None, volume_db: float) -> None:
+    """Só usado no modo API ElevenLabs (interruptor ligado). Nos outros modos o portal aprova sem chamar o motor."""
+    if not supa.elevenlabs_enabled():
+        raise ValueError("ElevenLabs desligado: use o upload de áudio na etapa Narração")
     pr = supa.get_production(pid)
     if pr["stage_status"].get("roteiro") != "pronto":
         raise ValueError("aprove o roteiro antes")

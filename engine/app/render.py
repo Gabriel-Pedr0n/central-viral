@@ -90,7 +90,7 @@ def _ass_time(t: float) -> str:
     return f"{h}:{m:02d}:{t % 60:05.2f}"
 
 
-def write_ass(words: list[dict], path: Path, per_group: int = 3) -> None:
+def write_ass(words: list[dict], path: Path, per_group: int = 3, badge: str | None = None, total: float = 0) -> None:
     """Legenda grande no terço inferior, 2–3 palavras por vez; a palavra falada fica dourada."""
     head = f"""[Script Info]
 ScriptType: v4.00+
@@ -101,6 +101,7 @@ WrapStyle: 2
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Main,Arial,86,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,2,60,60,520,1
+Style: Badge,Arial,46,&H004CA5C9,&H004CA5C9,&H00000000,&H96000000,-1,0,0,0,100,100,2,0,3,10,0,7,50,50,70,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -118,13 +119,36 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             txt = " ".join((gold if j == i else white) + x["w"].upper().replace("{", "").replace("}", "")
                            for j, x in enumerate(grp))
             lines.append(f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},Main,,0,0,0,,{txt}")
+    if badge:
+        lines.insert(0, f"Dialogue: 1,{_ass_time(0)},{_ass_time(max(total, 1))},Badge,,0,0,0,,{badge}")
     path.write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
 
 
+def _segments(workdir: Path, scenes: list[dict], times) -> None:
+    seg_list = []
+    for i, (sc, (st, en)) in enumerate(zip(scenes, times)):
+        seg = workdir / f"seg_{i:03d}.mp4"
+        _segment(sc["file"], sc["kind"], en - st, seg, workdir, sc.get("fit", "hold"), sc.get("keep_audio", False))
+        seg_list.append(f"file '{seg.name}'")
+    (workdir / "lista.txt").write_text("\n".join(seg_list) + "\n", encoding="utf-8")
+
+
+def assemble_silent(workdir: Path, scenes: list[dict], times, words: list[dict], duration: float, out: Path) -> dict:
+    """Prévia muda: cenas na duração estimada, legenda com tempos estimados, selo PRÉVIA, só o som dos clipes."""
+    _segments(workdir, scenes, times)
+    write_ass(words, workdir / "legenda.ass", badge="PRÉVIA MUDA · SEM VOZ", total=duration)
+    _ff(["-f", "concat", "-safe", "0", "-i", "lista.txt", "-filter_complex",
+         f"[0:v]subtitles=legenda.ass[v];[0:a]volume=0.35[a]", "-map", "[v]", "-map", "[a]",
+         "-t", f"{duration:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p",
+         "-r", str(FPS), "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out.name], workdir, timeout=1800)
+    return {"duration_s": round(duration, 2), "size_mb": round(out.stat().st_size / 1e6, 1), "width": W, "height": H,
+            "scene_times": [list(t) for t in times]}
+
+
 def assemble(workdir: Path, scenes: list[dict], narration: Path, words: list[dict], duration: float,
-             music: Path | None, music_db: float, out: Path) -> dict:
-    """scenes: [{file: Path (dentro de workdir), kind}] na ordem."""
-    times = scene_times(scenes, words, duration)
+             music: Path | None, music_db: float, out: Path, times=None) -> dict:
+    """scenes: [{file: Path (dentro de workdir), kind}] na ordem. times: [[s,e]] do alinhamento (senão, proporcional)."""
+    times = times or scene_times(scenes, words, duration)
     seg_list = []
     for i, (sc, (st, en)) in enumerate(zip(scenes, times)):
         seg = workdir / f"seg_{i:03d}.mp4"

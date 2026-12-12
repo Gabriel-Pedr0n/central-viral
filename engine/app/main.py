@@ -7,11 +7,11 @@ import time
 
 from typing import Literal
 
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import __version__, breakdown, media, production, render, research, tts
+from . import __version__, breakdown, media, narration, production, render, research, tts
 from .config import ALLOWED_ORIGINS
 from .supa import SupabaseError, UserSupabase
 
@@ -50,7 +50,8 @@ def health():
             "ffmpeg": _tool_available("ffmpeg"),
             "yt_dlp": _tool_available("yt-dlp", "yt_dlp"),
         },
-        "features": ["desmontar", "producao"],
+        "features": ["desmontar", "producao", "narracao_upload", "previa_muda", "voz_provisoria"],
+        "whisper": narration.whisper_ready(),
         "keys": {"elevenlabs": bool(os.getenv("ELEVENLABS_API_KEY", "").strip()),
                  "pixabay": bool(os.getenv("PIXABAY_API_KEY", "").strip())},
     }
@@ -99,7 +100,7 @@ def _errors(fn):
         raise HTTPException(400, str(e)) from e
     except SupabaseError as e:
         raise HTTPException(401 if e.status in (401, 403) else 502, f"Supabase: {e}") from e
-    except (tts.TTSError, media.MediaError, render.RenderError, research.ResearchError) as e:
+    except (tts.TTSError, media.MediaError, render.RenderError, research.ResearchError, narration.NarrationError) as e:
         raise HTTPException(502, str(e)) from e
     except HTTPException:
         raise
@@ -198,3 +199,113 @@ def documental_fontes(pid: int, body: FontesIn, authorization: str | None = Head
     supa = UserSupabase(_jwt(authorization))
     pasted = {k: v[:40000] for k, v in body.pasted.items()}
     return _errors(lambda: research.research(supa, pid, [u.strip() for u in body.urls if u.strip()], pasted, body.append))
+
+
+# ---------- Narração plugável: upload de áudio, voz provisória (SAPI) e prévia muda ----------
+# Partes recebidas (uma por cena ou o arquivo inteiro) ficam numa pasta temporária por produção até o "processar".
+_PARTS: dict[int, dict] = {}
+
+
+def _bg(supa: UserSupabase, pid: int, fn, stage: str = "narracao"):
+    def run():
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001  (o erro já fica gravado na etapa)
+            try:
+                if stage == "previa":
+                    supa.update_production(pid, {"preview": {"status": "erro", "error": str(e)[:300]}})
+                else:
+                    pr = supa.get_production(pid)
+                    if pr["stage_status"].get(stage) != "erro":
+                        supa.set_stage(pid, stage, "erro", str(e)[:300])
+            except Exception:  # noqa: BLE001
+                pass
+    production.EXECUTOR.submit(run)
+
+
+@app.get("/narracao/status")
+def narracao_status():
+    model_ok = any((narration.MODEL_DIR).glob("**/model.bin")) if narration.MODEL_DIR.exists() else False
+    try:
+        voices = [v for v in narration.sapi_voices() if v.endswith("pt-BR")]
+    except Exception:  # noqa: BLE001
+        voices = []
+    return {"whisper": narration.whisper_ready(), "model": narration.MODEL_NAME, "model_downloaded": model_ok,
+            "sapi_ptbr": voices, "max_minutes": narration.MAX_SECONDS // 60}
+
+
+@app.post("/producao/{pid}/audio/parte")
+async def audio_parte(pid: int, request: Request, idx: int = Query(0, ge=0, le=500), filename: str = Query(..., max_length=200),
+                      authorization: str | None = Header(default=None)):
+    """Recebe um arquivo (corpo bruto). idx = posição (0 = arquivo inteiro ou 1ª cena)."""
+    supa = UserSupabase(_jwt(authorization))
+    _errors(lambda: supa.get_production(pid))  # confere acesso (RLS) antes de aceitar o arquivo
+    data = await request.body()
+    slot = _PARTS.get(pid)
+    if not slot:
+        slot = _PARTS[pid] = {"tmp": narration.new_tmp(), "files": {}}
+    f = _errors(lambda: narration.save_upload(data, filename, slot["tmp"], idx))
+    slot["files"][idx] = f
+    return {"ok": True, "parts": len(slot["files"]), "mb": round(len(data) / 1e6, 1)}
+
+
+@app.post("/producao/{pid}/audio/processar")
+def audio_processar(pid: int, authorization: str | None = Header(default=None)):
+    supa = UserSupabase(_jwt(authorization))
+    slot = _PARTS.pop(pid, None)
+    if not slot or not slot["files"]:
+        raise HTTPException(400, "nenhum áudio recebido")
+    files = [slot["files"][k] for k in sorted(slot["files"])]
+
+    def job():
+        try:
+            narration.process_audio(supa, pid, files, "upload", slot["tmp"])
+        finally:
+            narration.cleanup(slot["tmp"])
+    _errors(lambda: supa.set_stage(pid, "narracao", "gerando"))
+    _bg(supa, pid, job)
+    return {"ok": True, "parts": len(files)}
+
+
+@app.post("/producao/{pid}/audio/cancelar")
+def audio_cancelar(pid: int, authorization: str | None = Header(default=None)):
+    _jwt(authorization)
+    slot = _PARTS.pop(pid, None)
+    if slot:
+        narration.cleanup(slot["tmp"])
+    return {"ok": True}
+
+
+class ProvisoriaIn(BaseModel):
+    rate: int = Field(default=0, ge=-5, le=5)
+
+
+@app.post("/producao/{pid}/voz-provisoria")
+def voz_provisoria(pid: int, body: ProvisoriaIn, authorization: str | None = Header(default=None)):
+    """Voz do Windows (offline, grátis), só para testar ritmo e montagem. Fica marcada 'provisória, não publicar'."""
+    supa = UserSupabase(_jwt(authorization))
+    pr = _errors(lambda: supa.get_production(pid))
+    text = narration.script_text(pr)
+    if not text:
+        raise HTTPException(400, "gere o roteiro antes")
+
+    def job():
+        tmp = narration.new_tmp()
+        try:
+            wav = tmp / "in_000.wav"
+            narration.sapi_synthesize(text, wav, body.rate)
+            narration.process_audio(supa, pid, [wav], "provisoria", tmp)
+        finally:
+            narration.cleanup(tmp)
+    _errors(lambda: supa.set_stage(pid, "narracao", "gerando"))
+    _bg(supa, pid, job)
+    return {"ok": True}
+
+
+@app.post("/producao/{pid}/previa")
+def previa(pid: int, authorization: str | None = Header(default=None)):
+    """Prévia muda: cenas na duração estimada (palavras ÷ wpm), sem voz."""
+    supa = UserSupabase(_jwt(authorization))
+    _errors(lambda: supa.update_production(pid, {"preview": {"status": "gerando"}}))
+    _bg(supa, pid, lambda: narration.preview(supa, pid), stage="previa")
+    return {"ok": True}

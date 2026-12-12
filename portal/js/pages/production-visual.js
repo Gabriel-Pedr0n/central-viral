@@ -103,7 +103,7 @@ export function stageVisual(env) {
   if (!scenes.length) return env.stageCard("visual", "2 · Visual", pr, h("p", { class: "muted small" }, "As cenas aparecem quando o roteiro for aprovado."));
   const approved = !!pr.visual_approved_at;
   const mode = pr.visual_mode || "imagens";
-  const wpm = Number(channel?.measured_wpm) || DEFAULT_WPM;
+  const wpm = Number(channel?.wpm) || DEFAULT_WPM;
   const style = pr.style_block ?? channel?.default_style_block ?? "";
 
   // ---- topo: modo + bloco de estilo ----
@@ -138,7 +138,7 @@ export function stageVisual(env) {
     h("div", { class: "nf-banner small" }, help),
     h("div", { class: "nf-filters" },
       h("label", { class: "nf-select" }, h("span", {}, "Modo visual"), modeSel),
-      h("span", { class: "muted small" }, `Ritmo da voz usado na estimativa: ${fmtInt(wpm)} palavras/min${channel?.measured_wpm ? " (medido)" : " (padrão)"}`)),
+      h("span", { class: "muted small" }, `Ritmo da voz usado na estimativa: ${fmtInt(wpm)} palavras/min (ritmo do canal; ajuste em Meus canais)`)),
     h("div", { class: "card-label" }, "Bloco de estilo (vai na mensagem inicial)"), styleTa,
     h("div", { class: "ai-actions" },
       mode !== "animacao" && copyBtn(() => initialMessage(styleTa.value), "Copiar mensagem inicial"),
@@ -308,14 +308,25 @@ export function approvalGate(env) {
   const scenes = pr.scenes || [];
   const all = scenes.length && scenes.every((s) => s.media?.path) && (!env.sceneOk || scenes.every(env.sceneOk));
   const noCredit = env.sceneOk ? scenes.filter((s) => s.media?.path && !env.sceneOk(s)).map((s) => s.idx + 1) : [];
-  const wpm = Number(channel?.measured_wpm) || DEFAULT_WPM;
+  const wpm = Number(channel?.wpm) || DEFAULT_WPM;
   const s = pr.script || {};
   const chars = `${s.gancho_escolhido || ""} ${s.narracao || ""}`.trim().length;
   const totalEst = words(`${s.gancho_escolhido || ""} ${s.narracao || ""}`) / wpm * 60;
   const box = h("div");
-  const btn = h("button", { class: "btn-gold", type: "button", disabled: !all || !env.online || !!pr.visual_approved_at },
-    pr.visual_approved_at ? "Aprovado ✓" : "Aprovar e montar vídeo");
+  const btn = h("button", { class: "btn-gold", type: "button", disabled: !all || (env.eleven && !env.online) || !!pr.visual_approved_at },
+    pr.visual_approved_at ? "Aprovado ✓" : env.eleven ? "Aprovar e montar vídeo" : "Aprovar visual");
   btn.addEventListener("click", async () => {
+    if (!env.eleven) {
+      // modo upload/provisória: só trava as cenas com a duração estimada; nada é chamado no motor
+      btn.disabled = true;
+      const { data: fresh } = await supabase.from("productions").select("scenes,stage_status").eq("id", pr.id).single();
+      const withEst = fresh.scenes.map((x) => ({ ...x, dur_est: Math.round(estSeconds(x.frase, wpm) * 10) / 10 }));
+      const { data: ok, error } = await supabase.from("productions").update({ scenes: withEst, visual_approved_at: new Date().toISOString(),
+        stage_status: { ...fresh.stage_status, visual: "pronto" } }).eq("id", pr.id).select("id");
+      if (error || !ok?.length) { fill(box, h("div", { class: "small text-bad" }, error?.message || "não gravou: recarregue e entre de novo")); btn.disabled = false; return; }
+      env.reload();
+      return;
+    }
     let files = [];
     try { files = (await env.engine("/musicas")).files; } catch { /* sem motor */ }
     const voice = h("input", { class: "nf-search pd-voice", value: channel?.eleven_voice_id || "", placeholder: "voice_id do ElevenLabs" });
@@ -358,6 +369,7 @@ export function approvalGate(env) {
     btn,
     noCredit.length > 0 && h("div", { class: "small text-bad" }, `Falta crédito/licença nas cenas: ${noCredit.join(", ")}`),
     !all && h("span", { class: "small muted" }, " Preencha todas as cenas para liberar."),
-    !env.online && h("span", { class: "small text-bad" }, " Motor desconectado."),
+    env.eleven && !env.online && h("span", { class: "small text-bad" }, " Motor desconectado."),
+    !pr.visual_approved_at && h("span", { class: "small muted" }, ` Duração estimada: ~${Math.round(totalEst)}s a ${fmtInt(wpm)} palavras/min.`),
     box);
 }

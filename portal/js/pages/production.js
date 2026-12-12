@@ -1,12 +1,13 @@
-// Produção de Shorts 9:16: ideia salva + fórmula → roteiro → visual (upload) → aprovar → narração + montagem → publicação.
+// Produção de Shorts 9:16: ideia salva + fórmula → roteiro → visual → aprovar → narração (upload/provisória/ElevenLabs) → montagem → publicação.
 import { supabase } from "../supabase.js";
 import { h, fill, fmtUsd, fmtInt, timeAgo } from "../dom.js";
 import { engineRequest, onEngineChange } from "../engine.js";
 import { callAIPayload } from "../ai.js";
 import { approvalGate, MODES, stageVisual as stageVisualNew } from "./production-visual.js";
+import { durationInfo, elevenEnabled, NARRATION_MODES, previewBlock, stageNarracaoPlug } from "./production-narration.js";
 import { buildDescription, creditEditor, DEFAULT_DISCLAIMER, loadDoc, sceneCreditOk, scriptChecks, stagePesquisa } from "./production-doc.js";
 
-// Ordem: Roteiro → Visual → (aprovar) → Narração + Montagem → Publicação
+// Ordem: Roteiro → Visual → Aprovar → Narração (upload) → Montagem → Publicação
 const STAGES = [
   ["roteiro", "1 · Roteiro"], ["visual", "2 · Visual"], ["narracao", "3 · Narração"],
   ["montagem", "4 · Montagem"], ["publicacao", "5 · Publicação"],
@@ -33,7 +34,7 @@ async function patch(pid, data) {
 // ======================= lista + nova produção =======================
 async function renderList(main) {
   const [{ data: prods }, { data: ideas }, { data: forms }, { data: chans }, { data: act }] = await Promise.all([
-    supabase.from("productions").select("id,title,stage_status,created_at,ai_cost_usd,tts_chars").order("created_at", { ascending: false }).limit(50),
+    supabase.from("productions").select("id,title,stage_status,created_at,ai_cost_usd,tts_chars,narration").order("created_at", { ascending: false }).limit(50),
     supabase.from("saved_ideas").select("id,title,status").neq("status", "descartada").order("created_at", { ascending: false }).limit(200),
     supabase.from("formulas").select("id,name,kind").order("kind", { ascending: false }),
     supabase.from("my_channels").select("*").order("name"),
@@ -44,7 +45,7 @@ async function renderList(main) {
   const ideaSel = h("select", { "aria-label": "Ideia" }, opt("", ideas?.length ? "Escolha uma ideia salva…" : "Nenhuma ideia salva"), (ideas || []).map((i) => opt(i.id, i.title)));
   const formSel = h("select", { "aria-label": "Fórmula" }, (forms || []).map((f) => opt(f.id, `${f.name} (${f.kind === "shorts" ? "Shorts" : "Longo"})${f.id === activeId ? " · em uso" : ""}`)));
   if (activeId) formSel.value = String(activeId);
-  const chanSel = h("select", { "aria-label": "Canal" }, opt("", "Sem canal"), (chans || []).map((c) => opt(c.id, `${c.name}${c.eleven_voice_name ? ` · voz ${c.eleven_voice_name}` : ""}`)));
+  const chanSel = h("select", { "aria-label": "Canal" }, opt("", "Sem canal"), (chans || []).map((c) => opt(c.id, c.name)));
   const modeSel = h("select", { "aria-label": "Modo visual" }, Object.entries(MODES).map(([k, l]) => opt(k, l)));
   const chanOf = () => (chans || []).find((c) => String(c.id) === chanSel.value);
   chanSel.addEventListener("change", () => { modeSel.value = chanOf()?.default_visual_mode || "imagens"; });
@@ -58,6 +59,8 @@ async function renderList(main) {
       user_id: ctx.session.user.id, idea_id: idea.id, formula_id: Number(formSel.value) || null,
       channel_id: Number(chanSel.value) || null, title: idea.title.slice(0, 300),
       visual_mode: modeSel.value, style_block: chanOf()?.default_style_block || null,
+      narration_mode: chanOf()?.narration_mode === "elevenlabs" ? "elevenlabs" : (chanOf()?.narration_mode || "upload"),
+      pronunciation_note: chanOf()?.pronunciation_note || null,
       documental: docChk.checked, disclaimer: docChk.checked ? DEFAULT_DISCLAIMER : null,
     }).select("id").single();
     if (error) { setMsg(m, error.message, true); return; }
@@ -75,24 +78,32 @@ async function renderList(main) {
         h("label", { class: "nf-select" }, h("span", {}, "Modo visual"), modeSel),
         h("label", { class: "small pd-doc-toggle" }, docChk, " Documental com fontes (true crime / história real)")),
       h("div", { class: "ai-actions" }, btn), m),
-    channelsCard(chans || []),
+    channelsCard(chans || [], await elevenEnabled()),
     h("h2", { class: "ai-group-title" }, "Produções"),
     (prods || []).length
       ? h("div", { class: "bd-list" }, prods.map((p) => h("a", { class: "bd-item pd-item", href: `#/producao?id=${p.id}` },
           h("div", { class: "bd-item-body" },
             h("div", { class: "bd-item-title" }, p.title),
             h("div", { class: "pd-stages" }, STAGES.map(([k, l]) => h("span", { class: "small" }, `${l.split(" · ")[1]} `, statusPill(p.stage_status[k])))),
-            h("div", { class: "muted small" }, `${timeAgo(p.created_at, { withHours: true })} · IA ${fmtUsd(Number(p.ai_cost_usd))} · ${fmtInt(p.tts_chars)} caracteres de narração`)))))
+            h("div", { class: "muted small" }, `${timeAgo(p.created_at, { withHours: true })} · IA ${fmtUsd(Number(p.ai_cost_usd))}`,
+              p.narration?.duration_s ? ` · ${Math.round(p.narration.duration_s)}s de áudio${p.narration.provisional ? " (provisório)" : ""}` : "",
+              p.tts_chars ? ` · ${fmtInt(p.tts_chars)} caracteres ElevenLabs` : "")))))
       : h("div", { class: "nf-empty muted" }, "Nenhuma produção ainda."));
 }
 
-function channelsCard(chans) {
+function channelsCard(chans, eleven) {
   const name = h("input", { class: "nf-search", placeholder: "Nome do canal", maxlength: 120 });
   const voiceSel = h("select", { "aria-label": "Voz" }, h("option", { value: "" }, "Carregue as vozes do ElevenLabs…"));
   const load = h("button", { class: "btn-ghost", type: "button" }, "Carregar vozes");
   const save = h("button", { class: "btn-gold", type: "button" }, "Salvar canal");
   const mode = h("select", { "aria-label": "Modo visual padrão" }, Object.entries(MODES).map(([k, l]) => h("option", { value: k }, `Padrão: ${l}`)));
+  const narSel = (v) => { const el = h("select", { "aria-label": "Narração padrão" }, Object.entries(NARRATION_MODES).map(([k, l]) =>
+    h("option", { value: k, disabled: k === "elevenlabs" && !eleven }, `Narração: ${l}${k === "elevenlabs" && !eleven ? " (desligado)" : ""}`))); el.value = v || "upload"; return el; };
+  const wpmIn = (v) => h("input", { type: "number", min: 60, max: 260, step: 1, value: v ?? 140, class: "pd-wpm", "aria-label": "Palavras por minuto" });
+  const nar = narSel("upload");
+  const wpm = wpmIn(140);
   const style = h("textarea", { class: "si-note", rows: 2, maxlength: 3000, placeholder: "Bloco de estilo padrão do canal (estilo visual, personagem fixo…)" });
+  const note = h("textarea", { class: "si-note", rows: 2, maxlength: 2000, placeholder: "Nota de pronúncia padrão do canal (nomes, siglas)" });
   const m = msgBox();
   let voices = [];
   load.addEventListener("click", async () => {
@@ -108,15 +119,33 @@ function channelsCard(chans) {
     const { error } = await supabase.from("my_channels").insert({
       user_id: ctx.session.user.id, name: name.value.trim(), eleven_voice_id: v?.voice_id || null, eleven_voice_name: v?.name || null,
       default_visual_mode: mode.value, default_style_block: style.value.trim() || null,
+      narration_mode: nar.value, wpm: Math.min(260, Math.max(60, Number(wpm.value) || 140)), pronunciation_note: note.value.trim() || null,
     });
     if (error) { setMsg(m, error.message, true); return; }
     renderList(document.getElementById("content"));
   });
+  const row = (c) => {
+    const n = narSel(c.narration_mode), w = wpmIn(c.wpm);
+    const pn = h("textarea", { class: "si-note", rows: 2, maxlength: 2000, placeholder: "Nota de pronúncia padrão" }); pn.value = c.pronunciation_note || "";
+    const ok = h("button", { class: "btn-ghost bd-copy", type: "button" }, "Salvar");
+    const mm = h("span", { class: "small" });
+    ok.addEventListener("click", async () => {
+      const { data, error } = await supabase.from("my_channels").update({ narration_mode: n.value,
+        wpm: Math.min(260, Math.max(60, Number(w.value) || 140)), pronunciation_note: pn.value.trim() || null }).eq("id", c.id).select("id");
+      mm.className = error || !data?.length ? "small text-bad" : "small text-ok";
+      mm.textContent = error ? error.message : data?.length ? "salvo ✓" : "não gravou";
+    });
+    return h("li", {}, h("strong", {}, c.name),
+      ` · modo: ${MODES[c.default_visual_mode] || "Imagens"}${eleven ? ` · voz ElevenLabs: ${c.eleven_voice_name || "nenhuma"}` : ""}`,
+      c.measured_wpm ? h("span", { class: "muted" }, ` · ritmo medido no último áudio: ${c.measured_wpm} palavras/min`) : "",
+      h("div", { class: "nf-filters" }, n, h("label", { class: "nf-select" }, h("span", {}, "Palavras/min (estimativa)"), w), ok, mm), pn);
+  };
   return h("details", { class: "card pd-channels" },
-    h("summary", { class: "card-label" }, `Meus canais e vozes (${chans.length})`),
-    chans.length ? h("ul", { class: "ai-list" }, chans.map((c) => h("li", {}, h("strong", {}, c.name),
-      ` · voz: ${c.eleven_voice_name || "nenhuma"} · modo: ${MODES[c.default_visual_mode] || "Imagens"}${c.measured_wpm ? ` · ${c.measured_wpm} palavras/min` : ""}`))) : null,
-    h("div", { class: "nf-filters" }, name, voiceSel, load, mode), style, h("div", { class: "ai-actions" }, save), m);
+    h("summary", { class: "card-label" }, `Meus canais (${chans.length})`),
+    chans.length ? h("ul", { class: "ai-list" }, chans.map(row)) : null,
+    h("div", { class: "card-label" }, "Novo canal"),
+    h("div", { class: "nf-filters" }, name, mode, nar, h("label", { class: "nf-select" }, h("span", {}, "Palavras/min"), wpm), eleven && [voiceSel, load]),
+    style, note, h("div", { class: "ai-actions" }, save), m);
 }
 
 // ======================= detalhe =======================
@@ -130,8 +159,11 @@ async function renderDetail(main, pid) {
   ]);
   const st = pr.stage_status;
   const doc = pr.documental ? await loadDoc(pr.id) : null;
+  const eleven = await elevenEnabled();
+  const useEleven = eleven && pr.narration_mode === "elevenlabs";
+  const dur = durationInfo(pr, channel);
   const env = {
-    pr, channel, uid: ctx.session.user.id, signed, online, engine, stageCard, searchRow, doc,
+    pr, channel, eleven: useEleven, uid: ctx.session.user.id, signed, online, engine, stageCard, searchRow, doc,
     reload: () => reload(pr.id),
   };
   if (doc) {
@@ -143,20 +175,25 @@ async function renderDetail(main, pid) {
     stageRoteiro(pr, doc),
     stageVisualNew(env),
     pr.stage_status.roteiro === "pronto" && h("section", { class: "card bd-section pd-stage" },
-      h("h2", { class: "ai-group-title" }, "Aprovar e montar"),
-      h("p", { class: "small muted" }, "A narração (créditos do ElevenLabs) só é gerada depois desta aprovação, junto com a montagem."),
-      approvalGate(env)),
-    stageNarracao(pr), await stageMontagem(pr), await stagePublicacao(pr, doc),
+      h("h2", { class: "ai-group-title" }, "Aprovar visual"),
+      h("p", { class: "small muted" }, useEleven
+        ? "Modo API ElevenLabs: a narração (créditos) é gerada depois desta aprovação, junto com a montagem."
+        : "Trava as cenas. Depois, envie o áudio na etapa Narração (ou gere a voz provisória) e monte."),
+      approvalGate(env), undoApproval(pr)),
+    stageNarracaoPlug(env, eleven), await stageMontagem(pr, env), await stagePublicacao(pr, doc),
   ];
   fill(main,
     h("a", { class: "link-gold small bd-back", href: "#/producao" }, "← Produções"),
     h("div", { class: "card pd-head" },
       h("h2", { class: "bd-title" }, pr.title, pr.documental ? h("span", { class: "pd-doc-badge small" }, " · Documental com fontes") : ""),
-      h("div", { class: "muted small" }, `Fórmula: ${formula?.name || "—"} · Canal: ${channel?.name || "—"} · IA ${fmtUsd(Number(pr.ai_cost_usd))} · ${fmtInt(pr.tts_chars)} caracteres de narração`),
+      h("div", { class: "muted small" }, `Fórmula: ${formula?.name || "—"} · Canal: ${channel?.name || "—"} · IA ${fmtUsd(Number(pr.ai_cost_usd))} · `,
+        `duração ${dur.real ? "" : "estimada ~"}${Math.round(dur.s)}s · narração: ${NARRATION_MODES[pr.narration_mode] || "Upload de áudio"}`,
+        useEleven ? ` · ${fmtInt(pr.tts_chars)} caracteres ElevenLabs` : "",
+        pr.narration?.provisional ? h("strong", { class: "text-bad" }, " · VOZ PROVISÓRIA, NÃO PUBLICAR") : ""),
       h("div", { class: "pd-stages" }, STAGES.map(([k, l]) => h("span", { class: "small" }, `${l} `, statusPill(st[k])))),
       !online && h("div", { class: "small text-bad" }, "Motor desconectado: narração, busca de mídia, montagem e thumb precisam do engine\\run.ps1.")),
     sections);
-  if (Object.values(st).includes("gerando")) {
+  if (Object.values(st).includes("gerando") || pr.preview?.status === "gerando") {
     pollTimer = setTimeout(() => { if (location.hash.includes(`id=${pid}`)) renderDetail(main, pid); }, 4000);
   }
 }
@@ -226,20 +263,15 @@ function stageRoteiro(pr, doc) {
     h("div", { class: "ai-actions" }, approve, count, gen), m);
 }
 
-// ---------- 3. Narração (gerada pela aprovação) ----------
-function stageNarracao(pr) {
-  const player = h("div");
-  if (pr.narration?.path) signed(pr.narration.path).then((u) => u && fill(player, h("audio", { controls: true, src: u, class: "pd-audio" })));
+// ---------- desfazer a aprovação do visual ----------
+function undoApproval(pr) {
   const busy = Object.values(pr.stage_status).includes("gerando");
   const undo = pr.visual_approved_at && !busy && h("button", { class: "btn-ghost bd-copy", type: "button" }, "Desfazer aprovação (voltar a editar o visual)");
   undo && undo.addEventListener("click", async () => {
     await patch(pr.id, { visual_approved_at: null, stage_status: { ...pr.stage_status, visual: "revisar" } });
     reload(pr.id);
   });
-  return stageCard("narracao", "3 · Narração", pr,
-    !pr.narration && h("p", { class: "muted small" }, "Gerada automaticamente ao aprovar o visual."),
-    pr.narration && h("p", { class: "small muted" }, `${pr.narration.duration_s}s · ${fmtInt(pr.narration.chars)} caracteres · ${pr.narration.words.length} palavras com tempo (usadas nas legendas)`),
-    player, undo);
+  return undo || null;
 }
 
 // ---------- busca automática (só quando o usuário pede, numa cena) ----------
@@ -281,9 +313,9 @@ function searchRow(pr, s) {
 }
 
 // ---------- 4. Montagem ----------
-async function stageMontagem(pr) {
+async function stageMontagem(pr, env) {
   const m = msgBox();
-  const ready = pr.stage_status.narracao === "pronto" && !!pr.visual_approved_at;
+  const ready = pr.stage_status.narracao === "pronto" && !!pr.narration?.path && !!pr.visual_approved_at;
   let files = [];
   if (online) { try { files = (await engine("/musicas")).files; } catch { /* sem motor */ } }
   const music = h("select", { "aria-label": "Música" }, h("option", { value: "" }, "Sem música"),
@@ -312,8 +344,14 @@ async function stageMontagem(pr) {
   const player = h("div");
   if (pr.render?.path) signed(pr.render.path).then((u) => u && fill(player, h("video", { class: "pd-video", controls: true, src: u, playsinline: true })));
   return stageCard("montagem", "4 · Montagem", pr,
-    !ready && h("p", { class: "muted small" }, "Começa sozinha ao aprovar o visual. Use “Montar de novo” para trocar a música ou depois de uma revisão."),
-    h("p", { class: "small muted" }, "1080×1920 · legendas palavra a palavra · zoom lento nas imagens · música abaixa sozinha quando há voz. Freesound entra numa próxima etapa."),
+    h("div", { class: "card-label" }, "Prévia muda"),
+    h("p", { class: "small muted" }, "Sem áudio: as cenas na duração estimada, com a legenda estimada, para conferir imagens e clipes."),
+    previewBlock(env),
+    h("div", { class: "card-label" }, "Vídeo final"),
+    !ready && h("p", { class: "muted small" }, !pr.narration?.path ? "Envie o áudio na etapa Narração para montar o vídeo final."
+      : pr.stage_status.narracao === "revisar" ? "Ouça os avisos da narração e clique em “Ouvi, está certo”." : "Aprove o visual para montar."),
+    pr.narration?.provisional && h("p", { class: "small text-bad" }, "Voz provisória: o vídeo sai marcado para não publicar."),
+    h("p", { class: "small muted" }, "1080×1920 · legendas palavra a palavra em dourado (tempos do áudio real) · zoom lento nas imagens · música abaixa sozinha quando há voz."),
     h("div", { class: "nf-filters" }, music, h("label", { class: "nf-select" }, h("span", {}, "ou upload"), up),
       h("label", { class: "nf-select" }, h("span", {}, "Volume da música"), vol), volLbl, btn),
     pr.render && h("p", { class: "small muted" }, `${pr.render.duration_s}s · ${pr.render.size_mb} MB · ${pr.render.width}×${pr.render.height}${pr.music ? ` · música: ${pr.music.name}` : ""}`),
@@ -357,6 +395,7 @@ async function stagePublicacao(pr, doc) {
   if (p.thumb_path) signed(p.thumb_path).then((u) => u && fill(thumbImg, h("img", { class: "pd-thumb", src: u, alt: "Thumb" })));
 
   return stageCard("publicacao", "5 · Publicação", pr,
+    pr.narration?.provisional && h("div", { class: "pd-gate small text-bad" }, h("strong", {}, "Voz provisória: não publicar."), " Envie a narração definitiva e monte de novo antes de publicar."),
     h("div", { class: "ai-actions" }, gen), m,
     p.titulos && [
       h("div", { class: "card-label" }, "3 títulos"),

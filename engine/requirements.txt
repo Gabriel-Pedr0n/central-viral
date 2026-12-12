@@ -6,3 +6,5 @@ requests>=2.32,<3
 # yt-dlp muda com frequência para acompanhar o YouTube: manter atualizado
 yt-dlp>=2026.11.23
 trafilatura>=2.0,<3
+# Narração: transcrição local (grátis, sem API) para alinhar o áudio enviado com o roteiro
+faster-whisper>=1.1,<2

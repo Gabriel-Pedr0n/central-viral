@@ -70,6 +70,13 @@ class UserSupabase:
             er.pop(stage, None)
         self.update_production(pid, {"stage_status": st, "stage_error": er, **(extra or {})})
 
+    def elevenlabs_enabled(self) -> bool:
+        """Interruptor em settings (narracao.elevenlabs = {"enabled": true}). Sem linha = desligado."""
+        r = self.s.get(f"{self.rest}/settings", params={"key": "eq.narracao.elevenlabs", "select": "value"}, timeout=30)
+        self._check(r)
+        rows = r.json()
+        return bool(rows and (rows[0].get("value") or {}).get("enabled") is True)
+
     # ---------- Storage (bucket privado producoes, pasta do usuário) ----------
     def upload(self, path: str, data: bytes, content_type: str) -> None:
         r = self.s.post(f"{SUPABASE_URL}/storage/v1/object/producoes/{path}", data=data,

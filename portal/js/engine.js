@@ -37,13 +37,13 @@ export const recheckEngine = check;
 export const engineOnline = () => state.online;
 
 /** Chama o motor local com o JWT do usuário (o motor age no Supabase como você, com RLS). */
-export async function engineRequest(path, { method = "GET", body, token } = {}) {
+export async function engineRequest(path, { method = "GET", body, raw, token } = {}) {
   let res;
   try {
     res = await fetch(`${CONFIG.engineUrl}${path}`, {
       method,
-      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
+      headers: { "Content-Type": raw ? "application/octet-stream" : "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: raw || (body ? JSON.stringify(body) : undefined),
       targetAddressSpace: "loopback",
     });
   } catch {

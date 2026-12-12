@@ -26,6 +26,12 @@ Uma linha de montagem completa:
 - Nenhuma senha de conta Google é pedida ou guardada pelo sistema; upload pro YouTube usa OAuth oficial.
 - O sistema **não** implementa navegador antidetect, troca de fingerprint, rede de contas/AdSense em nome de terceiros nem nada para burlar detecção do YouTube.
 
+### Narração
+- **ElevenLabs desligado por padrão; narração via upload; todo o resto funciona sem ele.**
+- Modos por produção (padrão por canal): "Upload de áudio" (padrão), "Voz provisória local" (Windows SAPI, marcada "provisória, não publicar") e "API ElevenLabs" (só com o interruptor `settings.narracao.elevenlabs = {enabled:true}`; desligado, o motor recusa a chamada).
+- O motor transcreve o áudio enviado localmente com faster-whisper (modelo `small` em `engine/models`, fora do Git), alinha com o roteiro (tempo das cenas, legenda palavra a palavra, avisos) e atualiza `my_channels.measured_wpm`.
+- Sem áudio, as durações são estimadas por palavras ÷ `my_channels.wpm` (padrão 140) e há a "Prévia muda".
+
 ### Limites técnicos a respeitar
 - **YouTube Data API v3**: cota de 10.000 unidades/dia. `search.list` custa 100; `channels.list` e `videos.list` custam 1 (até 50 IDs por chamada). Estratégia: usar `search` pouco (descoberta), e acompanhar canais já conhecidos só com `channels.list`/`videos.list` em lote. Registrar a cota gasta por dia numa tabela `api_quota_log`.
 - Tudo que puder ser calculado no banco (mediana, multiplicador, views/dia, crescimento) vira **view SQL ou função Postgres**, não cálculo no navegador.
