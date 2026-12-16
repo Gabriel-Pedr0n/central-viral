@@ -1,7 +1,11 @@
 """Supabase com o JWT do próprio usuário (RLS vale). O motor não guarda nenhuma chave secreta."""
 from __future__ import annotations
 
+import time
+
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from .config import SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL
 
@@ -15,6 +19,11 @@ class SupabaseError(Exception):
 class UserSupabase:
     def __init__(self, jwt: str):
         self.s = requests.Session()
+        # conexão parada por minutos (ex.: durante a transcrição) pode cair: repete só o que é seguro repetir
+        # (GET/PATCH); POST de IA (pago) e inserts nunca são repetidos automaticamente
+        retry = Retry(total=3, connect=3, read=2, status=0, backoff_factor=0.5,
+                      allowed_methods=frozenset({"GET", "HEAD", "PATCH"}))
+        self.s.mount("https://", HTTPAdapter(max_retries=retry))
         self.s.headers.update({
             "apikey": SUPABASE_PUBLISHABLE_KEY,
             "Authorization": f"Bearer {jwt}",
@@ -79,8 +88,16 @@ class UserSupabase:
 
     # ---------- Storage (bucket privado producoes, pasta do usuário) ----------
     def upload(self, path: str, data: bytes, content_type: str) -> None:
-        r = self.s.post(f"{SUPABASE_URL}/storage/v1/object/producoes/{path}", data=data,
-                        headers={"Content-Type": content_type, "x-upsert": "true"}, timeout=300)
+        # upsert: repetir é seguro (sobrescreve o mesmo arquivo)
+        for attempt in range(3):
+            try:
+                r = self.s.post(f"{SUPABASE_URL}/storage/v1/object/producoes/{path}", data=data,
+                                headers={"Content-Type": content_type, "x-upsert": "true"}, timeout=300)
+                break
+            except requests.ConnectionError:
+                if attempt == 2:
+                    raise
+                time.sleep(1 + attempt)
         self._check(r)
 
     def download(self, path: str) -> bytes:
