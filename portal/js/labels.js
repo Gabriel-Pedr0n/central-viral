@@ -8,6 +8,9 @@ export const THEME_LABELS = {
   historia: "História",
   animacao_3d: "Animação 3D",
   mapas: "Mapas",
+  desenvolvimento_pessoal: "Desenvolvimento pessoal",
+  crime_real: "Crime real",
+  financas: "Finanças",
 };
 
 /** Categoria real (categoryId do YouTube; "podcast" por nome/descrição). */
@@ -64,9 +67,29 @@ export const LANGS = {
   vi: { label: "Vietnamita", flag: "vn" },
   fil: { label: "Filipino", flag: "ph" },
   tl: { label: "Tagalo", flag: "ph" },
+  am: { label: "Amárico", flag: "et" },
+  ne: { label: "Nepalês", flag: "np" },
+  hr: { label: "Croata", flag: "hr" },
+  or: { label: "Oriá", flag: "in" },
+  ab: { label: "Abecásio", flag: "ge" },
+  si: { label: "Cingalês", flag: "lk" },
+  sw: { label: "Suaíli", flag: "ke" },
+  ro: { label: "Romeno", flag: "ro" },
+  cs: { label: "Tcheco", flag: "cz" },
+  sv: { label: "Sueco", flag: "se" },
+  el: { label: "Grego", flag: "gr" },
+  he: { label: "Hebraico", flag: "il" },
+  hu: { label: "Húngaro", flag: "hu" },
 };
 
-export const langLabel = (code) => LANGS[code]?.label || (code ? code.toUpperCase() : "—");
+const _dn = (() => { try { return new Intl.DisplayNames(["pt-BR"], { type: "language" }); } catch { return null; } })();
+/** Nome do idioma por extenso; códigos fora da tabela usam o nome do navegador (nunca só "AM", "NE"). */
+export const langLabel = (code) => {
+  if (!code) return "—";
+  if (LANGS[code]) return LANGS[code].label;
+  try { const n = _dn?.of(code); if (n && n.toLowerCase() !== code.toLowerCase()) return n.charAt(0).toUpperCase() + n.slice(1); } catch { /* código inválido */ }
+  return code.toUpperCase();
+};
 
 /** Opções [valor, rótulo] de idioma: os presentes no catálogo (EN/ES/PT sempre primeiro). */
 export function languageOptions(fromDb = []) {

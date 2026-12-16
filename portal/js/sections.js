@@ -10,7 +10,7 @@ export const NAV = {
   youtube: [
     { id: "inicio", label: "Início", icon: "◈" },
     { id: "niche-finder", label: "Niche Finder", icon: "◎" },
-    { id: "recentes-bombando", label: "Recentes bombando", icon: "✷", phase: 1 },
+    { id: "recentes-bombando", label: "Recentes bombando", icon: "✷" },
     { id: "videos-virais", label: "Vídeos Virais", icon: "▲" },
     { id: "cacar-tema", label: "Caçar Tema", icon: "⌖" },
     { id: "dobra-de-nicho", label: "Dobra de Nicho", icon: "⧉" },

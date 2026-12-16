@@ -2,12 +2,13 @@
 import { supabase } from "../supabase.js";
 import { h, fill, fmtCompact, fmtInt, fmtClock, fmtMultiplier, multTier, timeAgo } from "../dom.js";
 import { CATEGORY_LABELS, categoryLabel, categoryOptions, languageOptions, flagImg } from "../labels.js";
+import { cloneChannelBtn, cloneVideoBtn, fmtAge } from "./niche-finder.js";
 
 const PAGE_SIZE = 24;
 const STORE_KEY = "cv.viralVideos.filters";
 
 const DEFAULTS = {
-  format: "all", q: "", lang: "", category: "", published: "", force: "2", order: "multiplier",
+  format: "all", q: "", lang: "", category: "", published: "", age: "", force: "2", order: "multiplier",
 };
 
 const SELECTS = [
@@ -15,6 +16,9 @@ const SELECTS = [
   { key: "category", label: "Categoria", options: () => [["", "Todas"], ...catOptions] },
   { key: "published", label: "Publicado", options: () => [
     ["", "Qualquer data"], ["7", "Últimos 7 dias"], ["30", "Últimos 30 dias"], ["90", "Últimos 90 dias"]] },
+  { key: "age", label: "Criação do canal", options: () => [
+    ["", "Todos"], ["0-31", "1 mês ou menos"], ["0-92", "Até 3 meses"], ["0-183", "Até 6 meses"], ["0-366", "Até 1 ano"],
+    ["0-1096", "Até 3 anos"], ["0-1827", "Até 5 anos"], ["1827-", "Mais de 5 anos"]] },
   { key: "force", label: "Força", options: () => [
     ["", "Todos"], ["2", "2x+"], ["5", "5x+"], ["10", "10x+"], ["100", "100x+"]] },
   { key: "order", label: "Ordenar", options: () => [
@@ -47,6 +51,11 @@ function buildQuery() {
   if (state.category) q = q.eq("yt_category", state.category);
   if (state.published) q = q.gte("published_at", new Date(Date.now() - Number(state.published) * 864e5).toISOString());
   if (state.force) q = q.gte("multiplier", Number(state.force));
+  if (state.age) {
+    const [min, max] = state.age.split("-");
+    if (min) q = q.gte("channel_age_days", Number(min));
+    if (max) q = q.lt("channel_age_days", Number(max));
+  }
   const term = state.q.trim().replace(/[%*,()\\]/g, " ").trim();
   if (term) q = q.ilike("title", `%${term}%`);
   q = q.order(state.order, { ascending: false, nullsFirst: false }).order("id");
@@ -140,13 +149,16 @@ function card(v) {
         h("strong", {}, `${fmtCompact(v.view_count)} views`),
         h("span", { class: "muted" }, ` · canal costuma ${fmtCompact(v.channel_median_views)}`)),
       h("div", { class: "vv-meta muted" },
-        `${timeAgo(v.published_at, { withHours: true })} · ${categoryLabel(v.yt_category)}`),
+        `${timeAgo(v.published_at, { withHours: true })} · ${categoryLabel(v.yt_category)}`,
+        v.channel_age_days != null ? ` · canal criado há ${fmtAge(v.channel_age_days)}` : ""),
       h("div", { class: "vv-actions" },
         saveButton(v),
         h("a", { class: "btn-ghost vv-channel-btn", href: `#/desmontar-video?video=${encodeURIComponent(v.id)}`,
           title: "Desmontar roteiro, thumbs, títulos e ritmo (motor local)" }, "Desmontar"),
         h("a", { class: "btn-ghost vv-channel-btn", href: `#/niche-finder?canal=${encodeURIComponent(v.channel_id)}` },
-          "Ver canal"))));
+          "Ver canal"),
+        cloneVideoBtn(v.id, "btn-ghost vv-channel-btn"),
+        cloneChannelBtn(v.channel_id))));
 }
 
 // ---------- controles ----------

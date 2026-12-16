@@ -3,7 +3,8 @@ import { AREAS, FOOTER, NAV, findSection } from "./sections.js";
 import { startEngineWatch, onEngineChange, recheckEngine } from "./engine.js";
 import { CONFIG } from "../config.js";
 import { h, fill, $, fmtUsd } from "./dom.js";
-import { renderNicheFinder } from "./pages/niche-finder.js";
+import { renderNicheFinder, renderRecentes } from "./pages/niche-finder.js";
+import { renderLab } from "./pages/lab.js";
 import { renderViralVideos } from "./pages/viral-videos.js";
 import { renderSavedIdeas } from "./pages/saved-ideas.js";
 import { renderHuntTopic } from "./pages/hunt-topic.js";
@@ -28,6 +29,8 @@ const PAGES = {
   "formulas": renderFormulas,
   "producao": renderProduction,
   "carteira": renderWallet,
+  "recentes-bombando": renderRecentes,
+  "laboratorio-de-clonagem": renderLab,
   "redes-sociais": renderSocialSoon,
   "painel-de-especialistas": renderPanelSoon,
 };

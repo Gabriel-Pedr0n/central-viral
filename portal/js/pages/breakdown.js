@@ -4,6 +4,7 @@ import { h, s, fill, fmtCompact, fmtInt, fmtUsd, fmtDateTime, fmtClock, timeAgo 
 import { engineRequest, onEngineChange } from "../engine.js";
 import { generateFormula } from "../formula-view.js";
 import { confirmCost } from "./wallet.js";
+import { cloneVideoBtn } from "./niche-finder.js";
 
 const PARTS = [
   ["roteiro", "Roteiro", "gancho 0–3s, escada de retenção, entrega final, CTAs, estrutura"],
@@ -157,6 +158,7 @@ async function renderDetail(main, id) {
           h("span", { class: "muted" }, ` · ${fmtDateTime(b.created_at)} · custo ${fmtUsd(Number(b.cost_usd))}`)),
         h("div", { class: "bd-head-actions" },
           toFormula,
+          b.video_id && cloneVideoBtn(b.video_id, "btn-ghost"),
           h("a", { class: "btn-ghost", href: ytUrl, target: "_blank", rel: "noopener noreferrer" }, "Abrir no YouTube"),
           removeButton(b.id)))),
     formulaBox,

@@ -36,6 +36,9 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 YT_BASE = "https://www.googleapis.com/youtube/v3"
 DEFAULT_BUDGET = int(os.getenv("QUOTA_BUDGET", "8000"))
 DEFAULT_MAX_SEARCHES = 5
+DEFAULT_MAX_RECENT = 6     # buscas 'recentes' (canais de até 90 dias) por coleta
+DEFAULT_MAX_LANG = 4       # buscas nos idiomas novos (1 por idioma) por coleta
+BASE_LANGS = {"en", "es", "pt"}
 MAX_SUBS_NEW = 2_000_000          # descoberta ignora canais já gigantes
 VIDEO_REFRESH_DAYS = 45
 UPLOADS_OVERLAP = timedelta(days=2)
@@ -166,6 +169,7 @@ class YouTube:
         self.budget = budget
         self.used_now = 0
         self.log: list[dict] = []
+        self.kind = "atualizacao"  # tipo da cota: padrao | idiomas | recentes | atualizacao
         self.s = requests.Session()
 
     def get(self, endpoint: str, cost: int, operation: str, meta: dict | None = None, **params):
@@ -176,7 +180,7 @@ class YouTube:
         self.spent += cost
         self.used_now += cost
         self.log.append({"api": "youtube_data_v3", "operation": operation, "units": cost,
-                         "source": "collector", "meta": meta or {}})
+                         "source": "collector", "meta": meta or {}, "kind": self.kind})
         if r.status_code == 403 and ("quotaExceeded" in r.text or "dailyLimitExceeded" in r.text):
             raise QuotaExhausted("YouTube respondeu quotaExceeded")
         if r.status_code == 404:
@@ -195,35 +199,68 @@ def quota_spent_today(db: DB) -> int:
 
 
 # ---------------- etapas ----------------
-def discover(db: DB, yt: YouTube, known: dict, max_searches: int, stats: dict) -> dict:
-    """Roda buscas vencidas e devolve {channel_id: meta} de canais ainda não catalogados."""
+def _search(db: DB, yt: YouTube, q: dict, within_days: int, mode: str, known: dict, candidates: dict, stats: dict) -> None:
     now = utcnow()
-    queries = db.select("discovery_queries", active="eq.true",
-                        select="id,query,lang,region,category,run_every_hours,published_within_days,last_run_at")
-    due = [q for q in queries
-           if not q["last_run_at"]
-           or parse_ts(q["last_run_at"]) + timedelta(hours=q["run_every_hours"]) <= now]
-    due.sort(key=lambda q: q["last_run_at"] or "")
-    candidates: dict[str, dict] = {}
-
-    for q in due[:max_searches]:
-        params = dict(part="snippet", type="video", order="viewCount", maxResults=50,
-                      q=q["query"], relevanceLanguage=q["lang"], safeSearch="none",
-                      publishedAfter=iso(now - timedelta(days=q["published_within_days"])))
-        if q["region"]:
-            params["regionCode"] = q["region"]
-        data = yt.get("search", 100, "search.list", {"query_id": q["id"], "q": q["query"]}, **params) or {}
-        items = data.get("items", [])
-        found = {it["snippet"]["channelId"] for it in items if it.get("snippet", {}).get("channelId")}
-        new = [cid for cid in found if cid not in known and cid not in candidates]
-        for cid in new:
-            candidates[cid] = {"query_id": q["id"], "lang": q["lang"], "category": q["category"]}
+    params = dict(part="snippet", type="video", order="viewCount", maxResults=50,
+                  q=q["query"], relevanceLanguage=q["lang"], safeSearch="none",
+                  publishedAfter=iso(now - timedelta(days=within_days)))
+    if q["region"]:
+        params["regionCode"] = q["region"]
+    data = yt.get("search", 100, "search.list", {"query_id": q["id"], "q": q["query"], "mode": mode}, **params) or {}
+    items = data.get("items", [])
+    found = {it["snippet"]["channelId"] for it in items if it.get("snippet", {}).get("channelId")}
+    new = [cid for cid in found if cid not in known and cid not in candidates]
+    for cid in new:
+        candidates[cid] = {"query_id": q["id"], "lang": q["lang"], "category": q["category"]}
+    if mode == "recentes":
+        db.update("discovery_queries", {"recent_last_run_at": iso(now), "recent_last_new": len(new)}, id=f"eq.{q['id']}")
+    else:
         db.update("discovery_queries",
                   {"last_run_at": iso(now), "last_result_count": len(items), "last_new_channels": len(new)},
                   id=f"eq.{q['id']}")
-        stats["searches"] += 1
-        print(f"  busca [{q['lang']}] {q['query']!r}: {len(items)} vídeos, {len(new)} canais novos")
+    stats["searches"] += 1
+    stats[f"searches_{mode}"] = stats.get(f"searches_{mode}", 0) + 1
+    print(f"  busca {mode} [{q['lang']}] {q['query']!r}: {len(items)} vídeos, {len(new)} canais novos")
 
+
+def discover(db: DB, yt: YouTube, known: dict, max_searches: int, stats: dict,
+             max_recent: int = DEFAULT_MAX_RECENT, max_lang: int = DEFAULT_MAX_LANG) -> dict:
+    """Buscas vencidas, em 3 blocos: padrão (en/es/pt), idiomas novos (1 por idioma) e recentes (janela de 90 dias).
+    Devolve {channel_id: meta} de canais ainda não catalogados."""
+    now = utcnow()
+    queries = db.select("discovery_queries", active="eq.true",
+                        select="id,query,lang,region,category,run_every_hours,published_within_days,last_run_at,"
+                               "recent_enabled,recent_within_days,recent_every_hours,recent_last_run_at")
+    due = lambda last, hours: not last or parse_ts(last) + timedelta(hours=hours) <= now  # noqa: E731
+    candidates: dict[str, dict] = {}
+
+    # 1) padrão: idiomas de sempre
+    yt.kind = "padrao"
+    base = sorted([q for q in queries if q["lang"] in BASE_LANGS and due(q["last_run_at"], q["run_every_hours"])],
+                  key=lambda q: q["last_run_at"] or "")
+    for q in base[:max_searches]:
+        _search(db, yt, q, q["published_within_days"], "padrao", known, candidates, stats)
+
+    # 2) idiomas novos: no máximo 1 por idioma por coleta (rodízio)
+    yt.kind = "idiomas"
+    extra = sorted([q for q in queries if q["lang"] not in BASE_LANGS and due(q["last_run_at"], q["run_every_hours"])],
+                   key=lambda q: q["last_run_at"] or "")
+    picked, langs = [], set()
+    for q in extra:
+        if q["lang"] not in langs and len(picked) < max_lang:
+            picked.append(q)
+            langs.add(q["lang"])
+    for q in picked:
+        _search(db, yt, q, q["published_within_days"], "idiomas", known, candidates, stats)
+
+    # 3) recentes: a mesma busca com janela de 90 dias (canais novos que estão bombando)
+    yt.kind = "recentes"
+    rec = sorted([q for q in queries if q.get("recent_enabled") and due(q["recent_last_run_at"], q["recent_every_hours"])],
+                 key=lambda q: q["recent_last_run_at"] or "")
+    for q in rec[:max_recent]:
+        _search(db, yt, q, q["recent_within_days"], "recentes", known, candidates, stats)
+
+    yt.kind = "atualizacao"
     stats["candidates"] = len(candidates)
     return candidates
 
@@ -277,7 +314,7 @@ def refresh_channels(db: DB, yt: YouTube, known: dict, candidates: dict, stats: 
                 continue
             meta = candidates[cid]
             dl = (row["default_language"] or "")[:2].lower()
-            row.update({"lang": dl if dl in ("en", "es", "pt") else meta["lang"],
+            row.update({"lang": dl if dl in ("en", "es", "pt", "de", "fr", "it", "ja") else meta["lang"],
                         "category": meta["category"], "discovered_by_query": meta["query_id"]})
             reason = tutorial_filter.channel_reason(row["title"], row["description"])
             if reason:
@@ -463,6 +500,10 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Coletor do Central Viral")
     ap.add_argument("--max-searches", type=int, default=DEFAULT_MAX_SEARCHES,
                     help="buscas search.list por execução (100 unidades cada)")
+    ap.add_argument("--max-recent", type=int, default=DEFAULT_MAX_RECENT,
+                    help="buscas 'recentes' (janela de 90 dias) por execução")
+    ap.add_argument("--max-lang", type=int, default=DEFAULT_MAX_LANG,
+                    help="buscas nos idiomas novos (1 por idioma) por execução")
     ap.add_argument("--budget", type=int, default=DEFAULT_BUDGET,
                     help="teto de unidades do dia (fuso do Pacífico)")
     ap.add_argument("--reclassify", action="store_true",
@@ -506,7 +547,7 @@ def main() -> int:
     try:
         known = {r["id"]: r for r in db.select("channels", select="id,tracking,yt_status")}
         print("1) Descoberta")
-        candidates = discover(db, yt, known, args.max_searches, stats)
+        candidates = discover(db, yt, known, args.max_searches, stats, args.max_recent, args.max_lang)
         print("2) Canais")
         refresh_channels(db, yt, known, candidates, stats)
         print("3) Uploads")
@@ -529,7 +570,10 @@ def main() -> int:
             except Exception as e:  # noqa: BLE001
                 print(f"[erro] falha ao gravar api_quota_log: {e}")
                 status = 1
-        print(f"Resumo: {stats} | unidades nesta execução: {yt.used_now} | total hoje: {yt.spent}")
+        by_kind: dict[str, int] = {}
+        for row in yt.log:
+            by_kind[row["kind"]] = by_kind.get(row["kind"], 0) + row["units"]
+        print(f"Resumo: {stats} | unidades nesta execução: {yt.used_now} {by_kind} | total hoje: {yt.spent}")
     return status
 
 

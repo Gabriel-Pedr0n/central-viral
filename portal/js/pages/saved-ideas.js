@@ -2,6 +2,7 @@
 import { supabase } from "../supabase.js";
 import { h, fill, fmtCompact, fmtInt, fmtClock, fmtMultiplier, multTier, timeAgo } from "../dom.js";
 import { flagImg } from "../labels.js";
+import { cloneChannelBtn, cloneVideoBtn } from "./niche-finder.js";
 
 const STATUSES = [
   ["nova", "Nova"],
@@ -156,6 +157,8 @@ function card(idea) {
       note,
       h("div", { class: "vv-actions" },
         idea.channel_id && h("a", { class: "btn-ghost vv-channel-btn", href: `#/niche-finder?canal=${encodeURIComponent(idea.channel_id)}` }, "Ver canal"),
+        idea.video_id && cloneVideoBtn(idea.video_id, "btn-ghost vv-channel-btn"),
+        idea.channel_id && cloneChannelBtn(idea.channel_id),
         remove)));
 }
 

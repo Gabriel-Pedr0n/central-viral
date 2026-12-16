@@ -4,11 +4,37 @@ import {
   h, s, fill, fmtCompact, fmtInt, fmtPct, fmtDateTime, timeAgo, fmtSpan, fmtDuration,
 } from "../dom.js";
 import {
-  CATEGORY_LABELS, categoryLabel, themeLabel, categoryOptions as buildCategoryOptions, languageOptions, flagImg,
+  CATEGORY_LABELS, categoryLabel, themeLabel, categoryOptions as buildCategoryOptions, languageOptions, flagImg, langLabel,
 } from "../labels.js";
 
 const PAGE_SIZE = 24;
-const STORE_KEY = "cv.nicheFinder.filters";
+const STORE_KEYS = { normal: "cv.nicheFinder.filters", recentes: "cv.recentes.filters" };
+let mode = "normal"; // "normal" (Niche Finder) | "recentes" (Recentes bombando)
+const VPD_MAX = 500000;
+
+// Tempo desde a criação do canal (data do YouTube), em dias: "min-max"
+const AGE_OPTIONS = [
+  ["", "Todos"], ["0-31", "1 mês ou menos"], ["0-92", "Até 3 meses"], ["0-183", "Até 6 meses"], ["0-366", "Até 1 ano"],
+  ["0-1096", "Até 3 anos"], ["0-1827", "Até 5 anos"], ["1827-", "Mais de 5 anos"]];
+const TARGET_LANGS = ["en", "es", "pt", "de", "fr", "it", "ja"];
+
+export function fmtAge(days) {
+  if (days == null) return null;
+  if (days < 60) return `${days} dia${days === 1 ? "" : "s"}`;
+  if (days < 730) return `${Math.round(days / 30.4)} meses`;
+  const y = Math.floor(days / 365.25);
+  return `${y} ano${y === 1 ? "" : "s"}`;
+}
+
+/** Botões Clonar (abrem o Laboratório; nenhuma chamada paga). */
+export function cloneChannelBtn(id) {
+  return h("a", { class: "btn-ghost ch-clone", href: `#/laboratorio-de-clonagem?canal=${encodeURIComponent(id)}`,
+    title: "Abre o Laboratório de Clonagem com este canal como referência" }, "Clonar canal");
+}
+export function cloneVideoBtn(id, cls = "btn-ghost ch-clone") {
+  return h("a", { class: cls, href: `#/laboratorio-de-clonagem?video=${encodeURIComponent(id)}`,
+    title: "Abre o Laboratório de Clonagem com este vídeo como referência" }, "Clonar vídeo");
+}
 const STATUS_CLASS = {
   Explodindo: "st-explodindo", Subindo: "st-subindo", "Estável": "st-estavel", Caindo: "st-caindo",
 };
@@ -20,6 +46,7 @@ const SELECTS = [
   { key: "subs", label: "Inscritos", col: "subscriber_count", options: () => [
     ["", "Todos"], ["0-1000", "Até 1 mil"], ["1000-10000", "1 mil – 10 mil"],
     ["10000-100000", "10 mil – 100 mil"], ["100000-1000000", "100 mil – 1 mi"], ["1000000-", "1 mi+"]] },
+  { key: "age", label: "Criação do canal", col: "age_days", options: () => AGE_OPTIONS },
   { key: "vpd", label: "Views/dia", col: "views_per_day", options: () => [
     ["", "Todas"], ["0-1000", "Até 1 mil"], ["1000-10000", "1 mil – 10 mil"],
     ["10000-100000", "10 mil – 100 mil"], ["100000-", "100 mil+"]] },
@@ -38,7 +65,25 @@ const SELECTS = [
 
 const DEFAULTS = {
   format: "all", novos: false, oportunidades: false, favoritos: false, q: "",
-  category: "", lang: "", subs: "", vpd: "", dur: "", activity: "sem_derrubados", monet: "", order: "views_per_day",
+  category: "", lang: "", subs: "", age: "", vpd: "", dur: "", activity: "sem_derrubados", monet: "", order: "views_per_day",
+};
+
+// Recentes bombando: canais de até 90 dias com 3+ vídeos, views/dia desde a criação
+const RECENT_SELECTS = [
+  { key: "rage", label: "Idade do canal", options: () => [["30", "Até 30 dias"], ["60", "Até 60 dias"], ["90", "Até 90 dias"]] },
+  { key: "category", label: "Categoria", options: () => [["", "Todas"], ...categoryOptions] },
+  { key: "lang", label: "Idioma", options: () => [["", "Todos"], ...langOptions] },
+  { key: "activity", label: "Atividade", options: () => [
+    ["sem_derrubados", "Sem derrubados"], ["postando", "Postou em 30 dias"], ["todos", "Todos"]] },
+  { key: "monet", label: "Monetização", options: () => [
+    ["", "Todas"], ["provavel", "Provável (estimado)"], ["incerto", "Incerto"], ["nao_elegivel", "Não elegível"]] },
+  { key: "order", label: "Ordenar", options: () => [
+    ["lifetime_views_per_day", "Mais views/dia"], ["published_at", "Mais novos"],
+    ["subscriber_count", "Mais inscritos"], ["view_count", "Mais views totais"]] },
+];
+const RECENT_DEFAULTS = {
+  format: "all", favoritos: false, q: "", rage: "90", vmin: 1000, vmax: VPD_MAX,
+  category: "", lang: "", activity: "sem_derrubados", monet: "", order: "lifetime_views_per_day",
 };
 
 let categoryOptions = buildCategoryOptions();
@@ -50,16 +95,17 @@ let reqSeq = 0;
 let offset = 0;
 let els = {};
 
+const defaults = () => (mode === "recentes" ? RECENT_DEFAULTS : DEFAULTS);
 function loadState() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
-    state = { ...DEFAULTS, ...saved };
+    const saved = JSON.parse(localStorage.getItem(STORE_KEYS[mode]) || "{}");
+    state = { ...defaults(), ...saved };
     // até a Fase 1, "category" guardava o tema da busca; agora é a categoria real
     if (state.category && !CATEGORY_LABELS[state.category]) state.category = "";
-  } catch { state = { ...DEFAULTS }; }
+  } catch { state = { ...defaults() }; }
 }
 function saveState() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch { /* sem storage */ }
+  try { localStorage.setItem(STORE_KEYS[mode], JSON.stringify(state)); } catch { /* sem storage */ }
 }
 
 const weekAgo = () => new Date(Date.now() - 7 * 864e5).toISOString();
@@ -71,6 +117,8 @@ function buildQuery() {
   if (onlyChannel) {
     return q.eq("id", onlyChannel).range(0, 0);
   }
+
+  if (mode === "recentes") return buildRecentQuery(q);
 
   if (state.format === "long") q = q.in("format", ["long", "misto"]);
   if (state.format === "shorts") q = q.in("format", ["shorts", "misto"]);
@@ -100,6 +148,25 @@ function buildQuery() {
   }
   if (state.monet) q = q.eq("monetization", state.monet);
 
+  q = q.order(state.order, { ascending: false, nullsFirst: false }).order("id");
+  return q.range(offset, offset + PAGE_SIZE - 1);
+}
+
+function buildRecentQuery(q) {
+  q = q.eq("is_recent", true).gte("published_at", daysAgo(Number(state.rage) || 90));
+  if (state.format === "long") q = q.in("format", ["long", "misto"]);
+  if (state.format === "shorts") q = q.in("format", ["shorts", "misto"]);
+  if (state.favoritos) q = q.eq("is_favorite", true);
+  const term = state.q.trim().replace(/[%*,()\\]/g, " ").trim();
+  if (term) q = q.ilike("search_text", `%${term}%`);
+  if (state.category) q = q.eq("yt_category", state.category);
+  if (state.lang) q = q.eq("lang", state.lang);
+  const vmin = Math.max(0, Number(state.vmin) || 0), vmax = Math.min(VPD_MAX, Number(state.vmax) || VPD_MAX);
+  if (vmin > 0) q = q.gte("lifetime_views_per_day", vmin);
+  if (vmax < VPD_MAX) q = q.lte("lifetime_views_per_day", vmax);
+  if (state.activity === "sem_derrubados") q = q.eq("yt_status", "active");
+  if (state.activity === "postando") q = q.eq("yt_status", "active").gte("last_upload_at", daysAgo(30));
+  if (state.monet) q = q.eq("monetization", state.monet);
   q = q.order(state.order, { ascending: false, nullsFirst: false }).order("id");
   return q.range(offset, offset + PAGE_SIZE - 1);
 }
@@ -143,11 +210,14 @@ async function loadSummary() {
     `Números atualizados em ${fmtDateTime(sum.updated_at)}`);
   categoryOptions = buildCategoryOptions(sum.categories || []);
   langOptions = languageOptions(sum.languages || []);
+  const present = new Set(sum.languages || []);
+  langOptions = [...langOptions, ...TARGET_LANGS.filter((l) => !present.has(l) && !langOptions.some(([c]) => c === l))
+    .map((l) => [l, `${langLabel(l)} (0 canais)`, true])];
   if (onlyChannel) return; // sem pílulas/selects nesse modo
   els.novosCount.textContent = fmtInt(sum.new_this_week);
-  for (const sel of SELECTS.filter((x) => x.key === "category" || x.key === "lang")) {
+  for (const sel of (mode === "recentes" ? RECENT_SELECTS : SELECTS).filter((x) => x.key === "category" || x.key === "lang")) {
     const el = els.selects[sel.key];
-    fill(el, sel.options().map(([v, l]) => h("option", { value: v }, l)));
+    fill(el, sel.options().map(([v, l, off]) => h("option", { value: v, disabled: !!off }, l)));
     el.value = state[sel.key];
   }
 }
@@ -197,7 +267,8 @@ function thumbs(ch) {
       h("a", { class: "ch-thumb", href: `https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}`,
         target: "_blank", rel: "noopener noreferrer", title: v.title },
         v.thumb && h("img", { src: v.thumb, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }),
-        h("span", { class: "ch-thumb-views" }, `${fmtCompact(v.views)} views`))));
+        h("span", { class: "ch-thumb-views" }, `${fmtCompact(v.views)} views`))),
+    h("div", { class: "ch-thumb-actions" }, vids.map((v) => cloneVideoBtn(v.id, "link-gold small ch-clone-v"))));
 }
 
 function stat(label, value, title) {
@@ -236,6 +307,11 @@ function card(ch) {
   const statusBadge = ch.yt_status === "terminated"
     ? h("span", { class: "st st-derrubado" }, "Derrubado")
     : ch.status && h("span", { class: `st ${STATUS_CLASS[ch.status] || ""}` }, ch.status);
+  const badges = [
+    ch.is_recent && h("span", { class: "st st-recente", title: "Canal criado há até 90 dias, com 3+ vídeos" }, "Recente"),
+    ch.exploding_recent && h("span", { class: "st st-explodindo", title: "Views/dia dos últimos dias ≥ 1,5× a média desde a criação (calculado pelo sistema)" }, "Explodindo"),
+    ch.reuse_warning && h("span", { class: "st st-reuse", title: "Aviso (não exclui): canal novo com mais de 3 vídeos/dia em média ou 20+ vídeos nos 3 primeiros dias. Pode ser conteúdo reaproveitado." }, "⚠ Possível reaproveitamento"),
+  ].filter(Boolean);
 
   const footer = [
     [
@@ -246,6 +322,7 @@ function card(ch) {
     ch.last_upload_at && `Último vídeo: ${timeAgo(ch.last_upload_at, { withHours: true })}`,
     `Adicionado ${timeAgo(ch.first_seen_at)}`,
   ].filter(Boolean);
+  const vpd = mode === "recentes" ? ch.lifetime_views_per_day : ch.views_per_day;
 
   return h("article", { class: "ch-card" },
     h("header", { class: "ch-head" },
@@ -259,16 +336,25 @@ function card(ch) {
         h("div", { class: "ch-cat" }, categoryLabel(ch.yt_category),
           themeLabel(ch.category) && h("span", { class: "ch-theme", title: "Tema da busca que encontrou o canal" },
             ` · tema: ${themeLabel(ch.category)}`)),
+        ch.age_days != null && h("div", { class: "ch-age small" }, `Canal criado há ${fmtAge(ch.age_days)}`),
         h("div", { class: "ch-desc" }, ch.format_summary || autoSummary(ch))),
-      h("div", { class: "ch-side" }, statusBadge, favButton(ch))),
+      h("div", { class: "ch-side" }, mode === "recentes" ? null : statusBadge, favButton(ch))),
+    badges.length ? h("div", { class: "ch-badges" }, badges) : null,
     thumbs(ch),
     h("div", { class: "ch-stats" },
       stat("Inscritos", ch.hidden_subscriber_count ? "oculto" : fmtCompact(ch.subscriber_count)),
       stat("Views", fmtCompact(ch.view_count)),
       stat("Vídeos", fmtInt(ch.video_count)),
-      stat("Views/dia", fmtCompact(ch.views_per_day),
-        ch.views_per_day_basis === "historico" ? "Medido nos últimos dias" : "Média desde o início (sem histórico ainda)")),
-    growthLine(ch),
+      stat("Views/dia", fmtCompact(vpd), mode === "recentes"
+        ? "Views totais ÷ dias desde a criação do canal (calculado pelo sistema)"
+        : ch.views_per_day_basis === "historico" ? "Medido nos últimos dias" : "Média desde o início (sem histórico ainda)")),
+    mode === "recentes" && h("div", { class: "ch-growth small" },
+      ch.recent_views_per_day != null
+        ? `Últimos dias: ${fmtCompact(ch.recent_views_per_day)} views/dia (crescimento real)`
+        : h("span", { class: "muted" }, "Crescimento real aparece após ~2 dias de coleta"),
+      ch.videos_per_month != null ? ` · ${String(ch.videos_per_month).replace(".", ",")} vídeos/mês` : ""),
+    mode !== "recentes" && growthLine(ch),
+    h("div", { class: "ch-actions" }, cloneChannelBtn(ch.id)),
     h("footer", { class: "ch-foot" }, footer.map((t) => h("div", {}, t))));
 }
 
@@ -300,9 +386,9 @@ function renderControls() {
   });
 
   els.selects = {};
-  const selects = SELECTS.map((sel) => {
+  const selects = (mode === "recentes" ? RECENT_SELECTS : SELECTS).map((sel) => {
     const el = h("select", { "aria-label": sel.label },
-      sel.options().map(([v, l]) => h("option", { value: v }, l)));
+      sel.options().map(([v, l, off]) => h("option", { value: v, disabled: !!off }, l)));
     el.value = state[sel.key];
     el.addEventListener("change", () => { state[sel.key] = el.value; saveState(); load(); });
     els.selects[sel.key] = el;
@@ -310,7 +396,7 @@ function renderControls() {
   });
 
   const reset = h("button", { class: "btn-ghost nf-reset", type: "button" }, "Limpar filtros");
-  reset.addEventListener("click", () => { state = { ...DEFAULTS }; refresh(); });
+  reset.addEventListener("click", () => { state = { ...defaults() }; refresh(); });
 
   if (onlyChannel) {
     fill(els.controls,
@@ -320,12 +406,43 @@ function renderControls() {
     return;
   }
 
+  if (mode === "recentes") {
+    fill(els.controls,
+      h("div", { class: "nf-pills" },
+        h("div", { class: "pill-group" }, formatPills),
+        h("div", { class: "pill-group" }, pill("♥ Favoritos", state.favoritos, () => { state.favoritos = !state.favoritos; refresh(); }))),
+      search, vpdRange(),
+      h("div", { class: "nf-filters" }, selects, reset));
+    return;
+  }
+
   fill(els.controls,
     h("div", { class: "nf-pills" },
       h("div", { class: "pill-group" }, formatPills),
       h("div", { class: "pill-group" }, toggles)),
     search,
     h("div", { class: "nf-filters" }, selects, reset));
+}
+
+/** Faixa de views/dia (0 a 500 mil): campos + controles deslizantes. */
+function vpdRange() {
+  const mk = (key, label) => {
+    const num = h("input", { type: "number", min: 0, max: VPD_MAX, step: 100, value: state[key], "aria-label": label });
+    const rng = h("input", { type: "range", min: 0, max: VPD_MAX, step: 500, value: state[key], "aria-label": `${label} (deslizante)` });
+    let t;
+    const set = (v, from) => {
+      const n = Math.min(VPD_MAX, Math.max(0, Number(v) || 0));
+      state[key] = n;
+      if (from !== num) num.value = n;
+      if (from !== rng) rng.value = n;
+      clearTimeout(t); t = setTimeout(() => { saveState(); load(); }, 350);
+    };
+    num.addEventListener("input", () => set(num.value, num));
+    rng.addEventListener("input", () => set(rng.value, rng));
+    return h("label", { class: "nf-select nf-range" }, h("span", {}, label), num, rng);
+  };
+  return h("div", { class: "nf-filters" }, mk("vmin", "Views/dia mínimo"), mk("vmax", "Views/dia máximo"),
+    h("span", { class: "small muted" }, "Views/dia = views totais ÷ dias desde a criação do canal. ", h("span", { class: "who who-code" }, "Código")));
 }
 
 /** Re-renderiza controles (estado visual das pílulas) e recarrega. */
@@ -338,9 +455,19 @@ function refresh() {
 }
 
 // ---------- entrada ----------
+export function renderRecentes(main, context) {
+  mode = "recentes";
+  start(main, context);
+}
+
 export function renderNicheFinder(main, context) {
+  mode = "normal";
+  start(main, context);
+}
+
+function start(main, context) {
   ctx = context;
-  const canal = context.params?.get("canal");
+  const canal = mode === "normal" ? context.params?.get("canal") : null;
   onlyChannel = canal && /^UC[A-Za-z0-9_-]{22}$/.test(canal) ? canal : null;
   loadState();
   els = {
@@ -352,7 +479,12 @@ export function renderNicheFinder(main, context) {
   };
   els.more.addEventListener("click", () => load({ append: true }));
   renderControls();
-  fill(main, els.summary, els.controls, els.count, els.grid, els.more);
+  fill(main,
+    mode === "recentes" && h("div", { class: "nf-summary muted" },
+      "Canais criados há até 90 dias, com pelo menos 3 vídeos, que já fazem muitas views por dia. ",
+      "Selos: ", h("strong", {}, "Explodindo"), " (últimos dias ≥ 1,5× a média) e ", h("strong", {}, "⚠ Possível reaproveitamento"), " (só aviso). ",
+      h("span", { class: "who who-code" }, "Código")),
+    els.summary, els.controls, els.count, els.grid, els.more);
   loadSummary();
   load();
 }
