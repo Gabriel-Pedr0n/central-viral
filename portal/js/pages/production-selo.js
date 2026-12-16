@@ -9,8 +9,16 @@ const who = (k) => h("span", { class: `who who-${k}` }, { code: "Código", ai: "
 const msgBox = () => h("div", { class: "ai-status small" });
 const say = (el, t, bad = false) => { el.className = `ai-status small ${bad ? "text-bad" : "muted"}`; el.textContent = t; };
 const RISCO = { baixo: "baixo", medio: "médio", alto: "alto" };
-const TIPO = { numero: "número", data: "data", pessoa: "pessoa real", tecnico: "termo técnico", estudo: "estudo", outro: "outro" };
-const STATUS = { pendente: "pendente", fonte: "fonte anexada", reescrita: "reescrita", removida: "removida", lote: "aprovada em lote" };
+const TIPO = { numero: "número", data: "data", pessoa: "pessoa real", tecnico: "termo técnico", estudo: "estudo", outro: "outro", opiniao: "opinião/interpretação" };
+const STATUS = { pendente: "pendente", fonte: "fonte anexada", reescrita: "reescrita", removida: "removida", lote: "aprovada em lote", opiniao: "opinião (só sinalizada, não trava o Selo)" };
+/** Pode virar "opinião"? Números e datas nunca (são fato verificável). */
+const opiniaoOk = (it) => !["numero", "data"].includes(it.tipo);
+/** Capítulo da cena (estrutura do longo ou campo capitulo da cena). */
+function chapterOf(pr, idx) {
+  const caps = pr.script?.estrutura?.capitulos;
+  if (caps?.length) { const c = caps.find((x) => idx >= x.primeira_cena && idx <= x.ultima_cena); if (c) return c.titulo; }
+  return pr.scenes[idx]?.capitulo || "Sem capítulo";
+}
 /** Números, datas e pessoas reais: risco mínimo médio e nunca em lote. */
 const PROTEGIDO = (it) => ["numero", "data", "pessoa"].includes(it.tipo);
 const loteOk = (it) => it.risco === "baixo" && !PROTEGIDO(it);
@@ -33,7 +41,7 @@ function normalize(pr, out) {
     const frase = pr.scenes[a.cena]?.frase || "";
     const risco = PROTEGIDO(a) && a.risco === "baixo" ? "medio" : a.risco;
     return { id: k + 1, cena: a.cena, trecho: a.trecho, tipo: a.tipo, risco, motivo: a.motivo, onde_conferir: a.onde_conferir,
-      achado: frase.includes(a.trecho), status: "pendente" };
+      achado: frase.includes(a.trecho), status: a.tipo === "opiniao" ? "opiniao" : "pendente" };
   });
 }
 
@@ -68,6 +76,7 @@ export function stageChecador(env) {
   const save = async (items, extra = {}) => { await patch(pr, { fact_checks: { ...pr.fact_checks, items }, ...extra }); env.reload(); };
   const setItem = (id, data, extra) => save(pr.fact_checks.items.map((x) => (x.id === id ? { ...x, ...data } : x)), extra);
 
+  const picks = [];
   const rows = (fc?.items || []).map((it) => {
     const im = msgBox();
     const url = h("input", { class: "nf-search", type: "url", placeholder: "https://… (onde você conferiu)", value: it.fonte_url || "", maxlength: 500 });
@@ -99,6 +108,11 @@ export function stageChecador(env) {
         env.reload();
       } catch (e) { say(im, e.message, true); }
     });
+    const asOpinion = h("button", { class: "btn-ghost bd-copy", type: "button" }, "É opinião (só sinalizar)");
+    asOpinion.addEventListener("click", () => setItem(it.id, { status: "opiniao", opiniao_por: "voce" }).catch((e) => say(im, e.message, true)));
+    const pick = h("input", { type: "checkbox", "aria-label": `Usar a mesma fonte na afirmação ${it.id}` });
+    pick.dataset.fcId = String(it.id);
+    if (!PROTEGIDO(it)) picks.push({ it, pick });
     const reopen = h("button", { class: "btn-ghost bd-copy", type: "button" }, "Reabrir");
     reopen.addEventListener("click", () => setItem(it.id, { status: "pendente" }).catch((e) => say(im, e.message, true)));
     const open = it.status === "pendente";
@@ -112,7 +126,8 @@ export function stageChecador(env) {
       h("div", { class: "small muted" }, `${it.motivo} Onde conferir: ${it.onde_conferir}.`),
       it.fonte_url ? h("div", { class: "small" }, "Fonte: ", h("a", { class: "link-gold", href: it.fonte_url, target: "_blank", rel: "noopener noreferrer" }, it.fonte_url)) : "",
       it.frase_nova ? h("div", { class: "small" }, "Nova frase: ", h("em", {}, it.frase_nova)) : "",
-      open ? h("div", { class: "nf-filters" }, url, attach, rewrite, remove) : h("div", { class: "nf-filters" }, reopen),
+      open ? h("div", { class: "nf-filters" }, url, attach, rewrite, remove, opiniaoOk(it) ? asOpinion : "",
+        PROTEGIDO(it) ? h("span", { class: "small muted" }, " fonte própria (não vale a mesma fonte em lote)") : h("label", { class: "small" }, pick, " marcar para a mesma fonte")) : h("div", { class: "nf-filters" }, reopen),
       im);
   });
 
@@ -128,7 +143,7 @@ export function stageChecador(env) {
     h("p", { class: "small muted" }, "A IA marca o que precisa de fonte e diz onde conferir; ela não confirma fatos. Você anexa a fonte, reescreve ou remove. Números, datas e pessoas reais têm risco mínimo médio e nunca entram no lote."),
     stale ? h("div", { class: "pd-gate small text-bad" }, "O roteiro mudou depois do Checador: rode de novo para o Selo aceitar.") : "",
     h("div", { class: "ai-actions" }, run, loteBtn || ""), m,
-    rows.length ? h("ol", { class: "fc-list" }, rows) : "");
+    rows.length ? groupByChapter(pr, fc.items, rows, picks, save) : "");
 }
 
 /** Selo + "Pronto para postar". */
@@ -190,3 +205,34 @@ export async function stageSelo(env) {
       h("span", { class: "small muted" }, seal.aprovado ? " vídeo final, 3 thumbs (16:9 e 9:16), legenda .srt e textos" : " liberado quando o Selo for aprovado")));
 }
 
+
+/** Lista agrupada por capítulo, com "uma fonte para várias" (só afirmações não protegidas do mesmo capítulo; exige o link). */
+function groupByChapter(pr, items, rows, picks, save) {
+  const groups = new Map();
+  items.forEach((it, k) => {
+    const cap = chapterOf(pr, it.cena);
+    if (!groups.has(cap)) groups.set(cap, []);
+    groups.get(cap).push({ it, row: rows[k] });
+  });
+  return h("div", {}, [...groups.entries()].map(([cap, list]) => {
+    const mine = picks.filter((p) => list.some((x) => x.it.id === p.it.id) && p.it.status === "pendente");
+    const gm = h("div", { class: "ai-status small" });
+    const url = h("input", { class: "nf-search", type: "url", placeholder: "https://… uma fonte para as marcadas deste capítulo", maxlength: 500 });
+    const go = h("button", { class: "btn-ghost bd-copy", type: "button" }, "Anexar às marcadas");
+    go.addEventListener("click", async () => {
+      const v = url.value.trim();
+      const ids = mine.filter((p) => p.pick.checked).map((p) => p.it.id);
+      if (!/^https:\/\/[^\s]+\.[^\s]+/.test(v)) { say(gm, "cole o link https da fonte (sem link não resolve)", true); return; }
+      if (!ids.length) { say(gm, "marque as afirmações deste capítulo que essa fonte confirma", true); return; }
+      const now = new Date().toISOString();
+      try {
+        await save(pr.fact_checks.items.map((x) => (ids.includes(x.id) && !PROTEGIDO(x) && x.status === "pendente"
+          ? { ...x, status: "fonte", fonte_url: v, fonte_em_lote: true, resolvido_em: now } : x)));
+      } catch (e) { say(gm, e.message, true); }
+    });
+    return h("div", { class: "fc-chapter" },
+      h("div", { class: "card-label" }, cap, h("span", { class: "small muted" }, ` · ${list.filter((x) => x.it.status === "pendente").length} pendentes`)),
+      mine.length ? h("div", { class: "nf-filters" }, url, go, gm) : "",
+      h("ol", { class: "fc-list" }, list.map((x) => x.row)));
+  }));
+}

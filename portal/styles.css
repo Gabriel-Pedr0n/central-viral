@@ -647,3 +647,4 @@ a.vv-title:hover { color: var(--gold); }
 .pd-seal { font-family: Cinzel, serif; font-weight: 700; font-size: 1.2rem; padding: 2px 10px; border-radius: 8px; border: 1px solid var(--line); }
 .pd-seal-ok { color: var(--ok); border-color: var(--ok); }
 .pd-seal-bad { color: var(--bad); border-color: var(--bad); }
+.fc-chapter { margin-top: 14px; }

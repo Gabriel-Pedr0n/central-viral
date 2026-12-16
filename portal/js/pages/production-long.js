@@ -132,7 +132,9 @@ export function stageRoteiroLongo(env) {
         if (done.has(i) && !all) continue;
         say(m, `Escrevendo o capítulo ${i + 1} de ${est.capitulos.length}: ${est.capitulos[i].titulo}…`);
         const res = await callAIPayload("roteiro_longo_capitulo", { production_id: pr.id, capitulo: i }, { force: all });
-        const byIdx = Object.fromEntries(res.output.cenas.map((c) => [c.idx, c.frase]));
+        // limpa sobras de formatação que às vezes vêm no fim da frase (ex.: "praga.}"), para a voz não ler
+        const clean = (t) => String(t || "").replace(/[{}[\]<>]+/g, "").replace(/\s{2,}/g, " ").trim();
+        const byIdx = Object.fromEntries(res.output.cenas.map((c) => [c.idx, clean(c.frase)]));
         const next = pr.scenes.map((s, k) => (byIdx[k] ? { ...s, frase: byIdx[k] } : s));
         done.add(i);
         await patch(pr, { scenes: next, script: { ...pr.script, narracao: next.map((s) => s.frase).join(" "), capitulos_escritos: [...done].sort((a, b) => a - b) } });
