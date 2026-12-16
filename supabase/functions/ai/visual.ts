@@ -116,10 +116,15 @@ Tarefa: faça o esboço de um vídeo longo de ~${minutos} min (16:9) em 5 a 7 ca
 
   if (feature === "prompts_cenas") {
     if (!scenes.length) throw new PayloadError(409, "gere o roteiro (cenas) antes");
+    // vídeo longo: em lotes (a resposta de 50–75 prompts não cabe numa chamada); cada lote vê todas as cenas
+    const desde = Math.max(0, Math.min(Number(p.desde) || 0, scenes.length - 1));
+    const ateIn = p.ate == null ? scenes.length - 1 : Number(p.ate);
+    const ate = Math.max(desde, Math.min(Number.isFinite(ateIn) ? ateIn : scenes.length - 1, scenes.length - 1, desde + 15));
+    const anterior = desde > 0 ? ((pr.scenes as Record<string, unknown>[])[desde - 1]?.prompt_en ?? null) : null;
     return {
-      params: { production_id: pr.id },
-      key: { pid: pr.id, b: b.updated_at, s: scenes },
-      content: `<dados>\n${JSON.stringify({ biblia: b, cenas: scenes })}\n</dados>\n\nTarefa: escreva os prompts de TODAS as cenas de uma vez, na ordem, mantendo coerência: cada prompt começa com a linha de estilo da Bíblia, usa os códigos @/# exatamente como cadastrados, descreve sujeito, ação, cenário e luz, câmera/enquadramento, uma linha de continuidade com a cena anterior e termina com as regras negativas. Formato: ${aspect}. ${longo ? "Vídeo longo: quando uma cena puder usar a imagem de uma cena anterior com outro enquadramento (zoom, pan, detalhe), indique reaproveitar_de para economizar imagens únicas, sem repetir a mesma imagem em cenas seguidas." : "Use reaproveitar_de = -1, salvo repetição proposital."}`,
+      params: { production_id: pr.id, desde, ate },
+      key: { pid: pr.id, b: b.updated_at, s: scenes, desde, ate, anterior },
+      content: `<dados>\n${JSON.stringify({ biblia: b, todas_as_cenas: scenes, prompt_da_cena_anterior: anterior })}\n</dados>\n\nTarefa: escreva os prompts SÓ das cenas ${desde} a ${ate} (índices), na ordem, mantendo coerência com as demais: cada prompt começa com a linha de estilo da Bíblia, usa os códigos @/# exatamente como cadastrados, descreve sujeito, ação, cenário e luz, câmera/enquadramento, uma linha de continuidade com a cena anterior e termina com as regras negativas. Formato: ${aspect}. ${longo ? "Vídeo longo: quando uma cena puder usar a imagem de uma cena anterior com outro enquadramento (zoom, pan, detalhe), indique reaproveitar_de para economizar imagens únicas, sem repetir a mesma imagem em cenas seguidas." : "Use reaproveitar_de = -1, salvo repetição proposital."}`,
     };
   }
 

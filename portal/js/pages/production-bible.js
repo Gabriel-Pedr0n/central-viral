@@ -154,11 +154,25 @@ function promptsCard(env, bible) {
   const has = scenes.some((s) => s.prompt_en);
   const gen = h("button", { class: "btn-gold", type: "button" }, has ? "Gerar os prompts de novo (IA)" : `Gerar prompts de todas as cenas (IA ~${fmtUsd(scenes.length > 30 ? 0.12 : 0.05)})`);
   gen.addEventListener("click", async () => {
-    gen.disabled = true; say(m, `Escrevendo ${scenes.length} prompts com a Bíblia e a continuidade…`);
+    gen.disabled = true;
     try {
-      const res = await callAIPayload("prompts_cenas", { production_id: pr.id }, { force: has });
-      const byIdx = Object.fromEntries(res.output.cenas.map((c) => [c.idx, c]));
-      const next = scenes.map((s, i) => {
+      // em lotes de 14 cenas (a resposta inteira de um vídeo longo não cabe numa chamada); cada lote é salvo,
+      // então dá para parar e continuar depois sem perder o que já foi feito
+      const LOTE = 14;
+      let cur = [...scenes];
+      for (let desde = 0; desde < cur.length; desde += LOTE) {
+        const ate = Math.min(desde + LOTE - 1, cur.length - 1);
+        say(m, `Escrevendo os prompts das cenas ${desde + 1}–${ate + 1} de ${cur.length}…`);
+        const res = await callAIPayload("prompts_cenas", { production_id: pr.id, desde, ate }, { force: has });
+        cur = mergePrompts(cur, res.output.cenas);
+        await saveScenes(pr, cur);
+      }
+      env.reload();
+    } catch (e) { say(m, e.message, true); gen.disabled = false; }
+  });
+  function mergePrompts(scenes, cenas) {
+      const byIdx = Object.fromEntries(cenas.map((c) => [c.idx, c]));
+      return scenes.map((s, i) => {
         const c = byIdx[i];
         if (!c) return s;
         const reuse = Number.isInteger(c.reaproveitar_de) && c.reaproveitar_de >= 0 && c.reaproveitar_de < i ? c.reaproveitar_de : null;
@@ -166,10 +180,7 @@ function promptsCard(env, bible) {
           prompt_parts: { sujeito: c.sujeito, acao: c.acao, cenario_luz: c.cenario_luz, camera: c.camera, continuidade: c.continuidade },
           reuse_of: s.media?.path ? (s.reuse_of ?? null) : reuse, provider: s.provider || "upload" };
       });
-      await saveScenes(pr, next);
-      env.reload();
-    } catch (e) { say(m, e.message, true); gen.disabled = false; }
-  });
+  }
 
   const cnt = imageCounter(scenes);
   const missingUnique = scenes.filter((s) => s.reuse_of == null && !s.media?.path && s.prompt_en);
