@@ -3,6 +3,7 @@ import { supabase } from "../supabase.js";
 import { h, s, fill, fmtCompact, fmtInt, fmtUsd, fmtDateTime, fmtClock, timeAgo } from "../dom.js";
 import { engineRequest, onEngineChange } from "../engine.js";
 import { generateFormula } from "../formula-view.js";
+import { confirmCost } from "./wallet.js";
 
 const PARTS = [
   ["roteiro", "Roteiro", "gancho 0–3s, escada de retenção, entrega final, CTAs, estrutura"],
@@ -66,6 +67,7 @@ async function renderHome(main) {
     status.className = "ai-status small muted";
     status.textContent = "Enviando para o motor…";
     try {
+      await confirmCost({ label: `Desmontar vídeo (${parts.length} parte(s) com IA)`, category: "texto", estimateUsd: 0.03 * parts.length });
       const { data: { session } } = await supabase.auth.getSession();
       const { id } = await engineRequest("/desmontar", {
         method: "POST", token: session?.access_token,

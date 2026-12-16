@@ -3,6 +3,7 @@
 // O texto integral das matérias nunca passa por aqui nem vai para o banco: só o motor o lê, em memória.
 import { supabase } from "../supabase.js";
 import { h, fill } from "../dom.js";
+import { confirmCost } from "./wallet.js";
 
 export const DEFAULT_DISCLAIMER = "Conteúdo baseado em reportagens públicas; pessoas citadas são tratadas como suspeitas/acusadas até decisão final.";
 const ROLES = { vitima: "vítima", suspeito: "suspeito", acusado: "acusado", condenado: "condenado", autoridade: "autoridade", testemunha: "testemunha", outro: "outro" };
@@ -113,6 +114,7 @@ export function stagePesquisa(env, doc) {
     const pasted = Object.fromEntries(Object.entries(pasteBoxes).map(([u, t]) => [u, t.value.trim()]).filter(([, t]) => t.split(/\s+/).length >= 50));
     run.disabled = true; say(m, "Lendo as matérias (respeitando robots.txt e paywall) e extraindo fatos… até 2 minutos.");
     try {
+      await confirmCost({ label: `Extrair fatos de ${send.length} matéria(s)`, category: "texto", estimateUsd: Math.min(0.40, 0.04 * send.length) });
       const r = await env.engine(`/documental/${pr.id}/fontes`, { method: "POST", body: { urls: send, pasted, append } });
       if (r.cost_usd) await upd("productions", pr.id, { ai_cost_usd: Number(pr.ai_cost_usd) + Number(r.cost_usd) });
       sessionStorage.setItem(`doc-contra-${pr.id}`, JSON.stringify(r.contradicoes || []));

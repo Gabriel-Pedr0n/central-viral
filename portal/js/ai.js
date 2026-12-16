@@ -1,5 +1,17 @@
 // Chamada à Edge Function "ai" (a chave da Anthropic fica só no servidor).
 import { supabase } from "./supabase.js";
+import { confirmCost } from "./pages/wallet.js";
+
+// Estimativa (US$) por chamada, usada pela Carteira antes de chamar. O custo real é registrado pelo servidor.
+export const AI_ESTIMATE = {
+  cacar_tema: 0.04, dobra_nicho: 0.04, formula_gerar: 0.03, producao_roteiro: 0.03, producao_publicacao: 0.02,
+  producao_roteiro_doc: 0.03, producao_publicacao_doc: 0.02, documental_fatos: 0.08,
+};
+const LABEL = {
+  cacar_tema: "Caçar Tema", dobra_nicho: "Dobra de Nicho", producao_roteiro: "Roteiro", producao_publicacao: "Pacote de publicação",
+  producao_roteiro_doc: "Roteiro documental", producao_publicacao_doc: "Pacote de publicação", documental_fatos: "Extração de fatos",
+};
+const guard = (feature) => confirmCost({ label: `IA · ${LABEL[feature] || feature}`, category: "texto", estimateUsd: AI_ESTIMATE[feature] ?? 0.05 });
 
 /**
  * @returns {Promise<{status: "ok"|"recusado", from_cache?: boolean, output?: any, cost_usd: number,
@@ -7,6 +19,7 @@ import { supabase } from "./supabase.js";
  * Lança Error com a mensagem do servidor em caso de falha (limite, poucos dados, etc.).
  */
 export async function callAI(feature, params, { force = false } = {}) {
+  await guard(feature);
   const { data, error } = await supabase.functions.invoke("ai", { body: { feature, params, force } });
   if (error) {
     let msg = error.message;
@@ -18,6 +31,7 @@ export async function callAI(feature, params, { force = false } = {}) {
 
 /** Ferramentas que recebem `payload` (fórmulas). Mesma trava de gasto e cache. */
 export async function callAIPayload(feature, payload, { force = false } = {}) {
+  await guard(feature);
   const { data, error } = await supabase.functions.invoke("ai", { body: { feature, payload, force } });
   if (error) {
     let msg = error.message;

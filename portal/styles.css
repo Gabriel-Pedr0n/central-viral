@@ -579,3 +579,32 @@ a.vv-title:hover { color: var(--gold); }
   .engine-badge .label { display: none; }
   .engine-badge { padding: 8px 10px; }
 }
+
+/* ---------- Áreas do menu (v2) ---------- */
+.nav-areas { display: flex; gap: 6px; margin: 0 0 14px; }
+.nav-area { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 6px; border-radius: 8px;
+  background: var(--panel); border: 1px solid transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.nav-area.active { color: var(--gold); border-color: var(--gold); background: var(--gold-dim); }
+.nav-badge { display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--gold); color: var(--gold); margin-left: 4px; }
+.nav-soon { margin-left: auto; font-size: 10px; color: var(--muted); border: 1px solid var(--border, #333); border-radius: 4px; padding: 0 4px; }
+.nav-footer { border-top: 1px solid var(--border, #2a2a2e); padding-top: 10px; margin-top: 10px; }
+
+/* ---------- Quem calculou ---------- */
+.who { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid; }
+.who-code { color: #8fb8de; border-color: #8fb8de; }
+.who-ai { color: var(--gold); border-color: var(--gold); }
+.who-you { color: #9fd49f; border-color: #9fd49f; }
+
+/* ---------- Carteira ---------- */
+.wl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.wl-card h3 { margin: 0 0 6px; font-family: Cinzel, serif; color: var(--gold); font-size: 16px; }
+.wl-key { font-size: 12px; }
+.wl-bar { height: 6px; background: var(--panel); border-radius: 3px; overflow: hidden; margin: 6px 0; }
+.wl-bar > span { display: block; height: 100%; background: var(--gold); }
+.wl-bar.over > span { background: #d46a6a; }
+.wl-prices { width: 100%; border-collapse: collapse; font-size: 12px; }
+.wl-prices th, .wl-prices td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border, #2a2a2e); vertical-align: top; }
+.wl-prices input { width: 90px; }
+.wl-off { opacity: .6; }
+.cost-modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+.cost-modal .card { max-width: 440px; width: 100%; }

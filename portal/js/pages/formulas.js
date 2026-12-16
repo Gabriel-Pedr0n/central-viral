@@ -3,6 +3,7 @@ import { supabase } from "../supabase.js";
 import { h, fill } from "../dom.js";
 import { engineRequest, onEngineChange } from "../engine.js";
 import { formulaSummary, generateFormula, recipeView } from "../formula-view.js";
+import { confirmCost } from "./wallet.js";
 
 const ACTIVE_KEY = "formula.ativa";
 const ORIGIN = { seed: "Do sistema", adaptada: "Adaptada", criada_texto: "Criada por texto", desmonte: "De um desmonte" };
@@ -132,6 +133,7 @@ function createSection() {
     const status = h("div", { class: "ai-status muted small" }, "Enviando para o motor…");
     out.replaceChildren(status);
     try {
+      await confirmCost({ label: "Desmontar vídeo de referência (3 partes com IA)", category: "texto", estimateUsd: 0.09 });
       const { data: { session } } = await supabase.auth.getSession();
       const { id } = await engineRequest("/desmontar", { method: "POST", token: session.access_token,
         body: { url: v, parts: ["roteiro", "thumbs", "titulos"], niche: null } });

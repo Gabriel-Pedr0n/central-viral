@@ -17,7 +17,11 @@ import { DOC_FEATURES, DOC_SCHEMAS, type DocFeature, prepareDoc, SYSTEM_DOC } fr
 const MODEL = "claude-sonnet-5-5";
 const PROMPT_VERSION = "v1";
 // US$ por 1M tokens (claude-sonnet-5-5). Tokens de raciocínio entram em output_tokens.
-const PRICE = { input: 2.0, output: 10.0, cacheRead: 0.10, cacheWrite: 2.5 };
+// Valor de reserva: o preço usado é o da tabela api_prices (Carteira), quando existir.
+const PRICE_FALLBACK = { input: 2.0, output: 10.0, cacheRead: 0.10, cacheWrite: 2.5 };
+let PRICE = { ...PRICE_FALLBACK };
+// Chaves que a Carteira mostra como "configurada: sim/não" (o valor nunca sai daqui).
+const WALLET_KEYS = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY", google: "GEMINI_API_KEY" };
 const DEFAULT_LIMITS = { monthlyBudgetUsd: 3, dailyCalls: 30 };
 
 const ALLOWED_ORIGINS = new Set([
@@ -250,9 +254,18 @@ async function readLimits(admin: SupabaseClient, userId: string) {
   };
 }
 
+async function loadPrices(admin: SupabaseClient, userId: string) {
+  const { data } = await admin.from("api_prices").select("unit,price_usd")
+    .eq("user_id", userId).eq("provider", "anthropic").eq("model", MODEL).eq("active", true).not("price_usd", "is", null);
+  const get = (u: string, d: number) => { const v = Number((data ?? []).find((r) => r.unit === u)?.price_usd); return Number.isFinite(v) && v >= 0 ? v : d; };
+  return { input: get("mtok_in", PRICE_FALLBACK.input), output: get("mtok_out", PRICE_FALLBACK.output),
+    cacheRead: get("mtok_cache_read", PRICE_FALLBACK.cacheRead), cacheWrite: get("mtok_cache_write", PRICE_FALLBACK.cacheWrite) };
+}
+
 async function usageSince(admin: SupabaseClient, userId: string, sinceIso: string) {
+  // só o gasto de texto (Anthropic) conta para o teto desta função; imagem e vídeo têm tetos próprios na Carteira
   const { data, error } = await admin.from("ai_usage").select("cost_usd,status")
-    .eq("user_id", userId).gte("created_at", sinceIso).in("status", ["ok", "recusado", "erro"]);
+    .eq("user_id", userId).or("category.is.null,category.eq.texto").gte("created_at", sinceIso).in("status", ["ok", "recusado", "erro"]);
   if (error) throw new HttpError(500, `erro ao ler uso: ${error.message}`);
   return { calls: data.length, cost: data.reduce((s, r) => s + Number(r.cost_usd), 0) };
 }
@@ -276,11 +289,24 @@ Deno.serve(async (req) => {
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
 
   let feature: Feature = "cacar_tema";
+  let link: { production_id: number | null; channel_id: number | null } = { production_id: null, channel_id: null };
   const log = (row: Record<string, unknown>) =>
-    admin.from("ai_usage").insert({ user_id: user.id, feature, model: MODEL, ...row });
+    admin.from("ai_usage").insert({
+      user_id: user.id, feature, model: MODEL, provider: "anthropic", category: "texto", unit: "tokens",
+      quantity: Number(row.input_tokens ?? 0) + Number(row.output_tokens ?? 0), ...link, ...row,
+    });
 
   try {
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    if (body.action === "carteira_status") {
+      // só diz se a chave existe; nunca devolve o valor
+      return reply(200, { keys: Object.fromEntries(Object.entries(WALLET_KEYS).map(([p, k]) => [p, !!Deno.env.get(k)?.trim()])) });
+    }
+    const pid = Number((body.payload as Record<string, unknown> | undefined)?.production_id);
+    if (Number.isInteger(pid) && pid > 0) {
+      const { data: pr } = await userDb.from("productions").select("id,channel_id").eq("id", pid).maybeSingle();
+      if (pr) link = { production_id: pr.id, channel_id: pr.channel_id ?? null };
+    }
     let params: unknown;
     let force = body.force === true;
     let inputHash: string;
@@ -343,6 +369,7 @@ Deno.serve(async (req) => {
     }
 
     // trava de gasto
+    PRICE = await loadPrices(admin, user.id);
     const limits = await readLimits(admin, user.id);
     const month = await usageSince(admin, user.id, startOfMonthSP());
     const today = await usageSince(admin, user.id, startOfDaySP());

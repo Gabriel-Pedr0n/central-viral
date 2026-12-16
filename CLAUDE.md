@@ -32,6 +32,14 @@ Uma linha de montagem completa:
 - O motor transcreve o áudio enviado localmente com faster-whisper (modelo `small` em `engine/models`, fora do Git), alinha com o roteiro (tempo das cenas, legenda palavra a palavra, avisos) e atualiza `my_channels.measured_wpm`.
 - Sem áudio, as durações são estimadas por palavras ÷ `my_channels.wpm` (padrão 140) e há a "Prévia muda".
 
+### Central Viral v2 (especificação em `docs/CENTRAL-VIRAL-V2.md`)
+- Trabalhar **uma fase por vez** (plano → aprovação → implementar → testar → commit/push → atualizar este arquivo). Seguir sempre a seção 0 (originalidade, foco YouTube, "quem faz cada análise", Carteira).
+- **Fase 0 (feita):** menu em duas áreas (YouTube | Redes Sociais "Em construção") + rodapé (Plugins/Skills, Links Úteis, Carteira, Configurações); ids de rota antigos mantidos.
+- **Carteira** (`#/carteira`): nenhuma chamada paga sem passar por ela. Portal: `confirmCost()` em `portal/js/pages/wallet.js` (estimativa → `wallet_check` → confirmação). Banco: `api_prices` (preço, URL oficial, data de conferência; preço nulo = bloqueado), `wallet_limits(cat)`, `wallet_check(cat, est)`, views `wallet_monthly`, `production_costs`, `channel_costs`. `ai_usage` tem `provider`, `category` (texto|imagem|video|voz), `unit`, `quantity`, `production_id`, `channel_id`.
+- Tetos em `settings`: texto = `ai.monthly_budget_usd` (US$ 3); `wallet.video.monthly_usd` (10) e `wallet.video.per_call_usd` (2); `wallet.imagem.monthly_usd` (5); confirmação de texto acima de `wallet.confirm_above_usd` (0,10).
+- Edge Function `ai` lê o preço da Anthropic em `api_prices` e responde `{action:"carteira_status"}` só com sim/não das chaves (ANTHROPIC/OPENAI/GEMINI). Novas chaves vão para Supabase Secrets.
+- Rótulos "quem calculou": classes `.who-code` (Código), `.who-ai` (IA), `.who-you` (Você).
+
 ### Limites técnicos a respeitar
 - **YouTube Data API v3**: cota de 10.000 unidades/dia. `search.list` custa 100; `channels.list` e `videos.list` custam 1 (até 50 IDs por chamada). Estratégia: usar `search` pouco (descoberta), e acompanhar canais já conhecidos só com `channels.list`/`videos.list` em lote. Registrar a cota gasta por dia numa tabela `api_quota_log`.
 - Tudo que puder ser calculado no banco (mediana, multiplicador, views/dia, crescimento) vira **view SQL ou função Postgres**, não cálculo no navegador.

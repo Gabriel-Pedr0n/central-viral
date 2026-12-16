@@ -1,5 +1,5 @@
 import { supabase } from "./supabase.js";
-import { NAV, findSection } from "./sections.js";
+import { AREAS, FOOTER, NAV, findSection } from "./sections.js";
 import { startEngineWatch, onEngineChange, recheckEngine } from "./engine.js";
 import { CONFIG } from "../config.js";
 import { h, fill, $, fmtUsd } from "./dom.js";
@@ -13,6 +13,7 @@ import { renderSettings, currentMonthUsage, aiLimits } from "./pages/settings.js
 import { renderBreakdown } from "./pages/breakdown.js";
 import { renderFormulas } from "./pages/formulas.js";
 import { renderProduction } from "./pages/production.js";
+import { renderWallet } from "./pages/wallet.js";
 
 // Seções com tela própria; as demais mostram "em breve".
 const PAGES = {
@@ -26,7 +27,19 @@ const PAGES = {
   "desmontar-video": renderBreakdown,
   "formulas": renderFormulas,
   "producao": renderProduction,
+  "carteira": renderWallet,
+  "redes-sociais": renderSocialSoon,
+  "painel-de-especialistas": renderPanelSoon,
 };
+
+// Área do menu (YouTube | Redes Sociais), lembrada no navegador.
+let area = "youtube";
+try { if (localStorage.getItem("cv.area") === "social") area = "social"; } catch { /* sem storage */ }
+function setArea(a) {
+  area = a;
+  try { localStorage.setItem("cv.area", a); } catch { /* sem storage */ }
+  renderNav();
+}
 
 const todayPT = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date());
@@ -90,17 +103,31 @@ supabase.auth.onAuthStateChange((event, s) => {
 });
 
 // ---------- sidebar ----------
+function navItem(i) {
+  return h("a", { href: `#/${i.id}`, class: "nav-item", "data-id": i.id },
+    h("span", { class: "nav-icon", "aria-hidden": "true" }, i.icon),
+    h("span", {}, i.label),
+    i.phase ? h("span", { class: "nav-soon", title: `Chega na Fase ${i.phase}` }, `F${i.phase}`) : null);
+}
+
 function renderNav() {
   const nav = $("#nav");
-  fill(nav, 
-    ...NAV.map((g) =>
-      h("div", { class: "nav-group" },
-        h("div", { class: "nav-group-title" }, g.group),
-        ...g.items.map((i) =>
-          h("a", { href: `#/${i.id}`, class: "nav-item", "data-id": i.id },
-            h("span", { class: "nav-icon", "aria-hidden": "true" }, i.icon),
-            h("span", {}, i.label)))))
-  );
+  const current = location.hash.replace(/^#\/?/, "").split("?")[0] || "inicio";
+  fill(nav,
+    h("div", { class: "nav-areas", role: "tablist", "aria-label": "Área" },
+      Object.entries(AREAS).map(([k, a]) => {
+        const b = h("button", { type: "button", role: "tab", class: `nav-area${k === area ? " active" : ""}`, "aria-selected": String(k === area) },
+          h("span", { "aria-hidden": "true" }, a.icon), " ", a.label, a.badge ? h("span", { class: "nav-badge" }, a.badge) : null);
+        b.addEventListener("click", () => {
+          setArea(k);
+          if (k === "social") location.hash = "#/redes-sociais";
+          else if (findSection(current)?.area === "social") location.hash = "#/inicio";
+        });
+        return b;
+      })),
+    h("div", { class: "nav-group" }, NAV[area].map(navItem)),
+    h("div", { class: "nav-group nav-footer" }, FOOTER.map(navItem)));
+  document.querySelectorAll(".nav-item").forEach((a) => a.classList.toggle("active", a.dataset.id === current));
 }
 
 function renderUser() {
@@ -127,6 +154,7 @@ function route() {
   const [path, query = ""] = location.hash.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
   const section = findSection(path || "inicio") || findSection("inicio");
+  if (section.area && section.area !== area) setArea(section.area);  // link direto troca a área sozinho
   document.querySelectorAll(".nav-item").forEach((a) =>
     a.classList.toggle("active", a.dataset.id === section.id));
   document.body.classList.remove("nav-open");
@@ -146,7 +174,7 @@ function renderSoon(main, section) {
     h("div", { class: "card soon" },
       h("div", { class: "soon-icon", "aria-hidden": "true" }, section.icon),
       h("h2", {}, section.label),
-      h("p", { class: "muted" }, "Em breve. Esta seção chega numa das próximas fases."))
+      h("p", { class: "muted" }, section.phase ? `Em construção: chega na Fase ${section.phase} da Central Viral v2.` : "Em breve. Esta seção chega numa das próximas fases."))
   );
 }
 
@@ -249,3 +277,22 @@ onEngineChange((s) => {
   fillEngineCard();
 });
 startEngineWatch();
+
+
+function renderSocialSoon(main) {
+  fill(main, h("div", { class: "card soon" },
+    h("div", { class: "soon-icon", "aria-hidden": "true" }, "◍"),
+    h("h2", {}, "Redes Sociais ", h("span", { class: "nav-badge" }, "Em construção")),
+    h("p", { class: "muted" }, "Esta área vai reunir Reels, TikTok, cortes e legendas. Por enquanto o foco é o YouTube: nada aqui funciona ainda."),
+    h("p", {}, h("a", { href: "#/inicio", class: "link-gold" }, "Voltar para o YouTube"))));
+}
+
+function renderPanelSoon(main) {
+  fill(main, h("div", { class: "card soon" },
+    h("div", { class: "soon-icon", "aria-hidden": "true" }, "⚖"),
+    h("h2", {}, "Painel de Especialistas"),
+    h("p", { class: "muted" }, "IA com papéis de especialista (não são pessoas): monetização, gancho e retenção, roteiro, título e thumbnail, SEO, canal e originalidade. ",
+      "Nenhuma nota garante aprovação do YouTube: é uma revisão preventiva baseada nas políticas públicas. Os cartões aparecem na Produção nas próximas fases."),
+    h("p", { class: "small" }, "Quem faz cada análise: ", h("span", { class: "who who-code" }, "Código"), " cálculo do sistema, sem custo · ",
+      h("span", { class: "who who-ai" }, "IA"), " Painel de Especialistas, com custo e cache · ", h("span", { class: "who who-you" }, "Você"), " aprovação final.")));
+}
