@@ -620,3 +620,9 @@ a.vv-title:hover { color: var(--gold); }
 .ch-clone-v { font-size: 11px; }
 .nf-range input[type="number"] { width: 110px; }
 .nf-range input[type="range"] { width: 160px; }
+
+/* ---------- Fase 2: Laboratório ---------- */
+.lab-sec summary { cursor: pointer; }
+.lab-kv > div { margin: 2px 0; font-size: 13px; }
+.lab-ideas { padding-left: 18px; display: grid; gap: 10px; }
+.lab-ideas > li { margin: 0; }

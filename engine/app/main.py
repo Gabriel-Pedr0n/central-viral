@@ -11,7 +11,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import __version__, breakdown, media, narration, production, render, research, tts
+from . import __version__, breakdown, lab, media, narration, production, render, research, tts
 from .config import ALLOWED_ORIGINS
 from .supa import SupabaseError, UserSupabase
 
@@ -50,7 +50,7 @@ def health():
             "ffmpeg": _tool_available("ffmpeg"),
             "yt_dlp": _tool_available("yt-dlp", "yt_dlp"),
         },
-        "features": ["desmontar", "producao", "narracao_upload", "previa_muda", "voz_provisoria"],
+        "features": ["desmontar", "producao", "narracao_upload", "previa_muda", "voz_provisoria", "laboratorio"],
         "whisper": narration.whisper_ready(),
         "keys": {"elevenlabs": bool(os.getenv("ELEVENLABS_API_KEY", "").strip()),
                  "pixabay": bool(os.getenv("PIXABAY_API_KEY", "").strip())},
@@ -100,7 +100,7 @@ def _errors(fn):
         raise HTTPException(400, str(e)) from e
     except SupabaseError as e:
         raise HTTPException(401 if e.status in (401, 403) else 502, f"Supabase: {e}") from e
-    except (tts.TTSError, media.MediaError, render.RenderError, research.ResearchError, narration.NarrationError) as e:
+    except (tts.TTSError, media.MediaError, render.RenderError, research.ResearchError, narration.NarrationError, lab.LabError) as e:
         raise HTTPException(502, str(e)) from e
     except HTTPException:
         raise
@@ -309,3 +309,32 @@ def previa(pid: int, authorization: str | None = Header(default=None)):
     _errors(lambda: supa.update_production(pid, {"preview": {"status": "gerando"}}))
     _bg(supa, pid, lambda: narration.preview(supa, pid), stage="previa")
     return {"ok": True}
+
+
+# ---------- Laboratório de Clonagem (Fase 2) ----------
+class LabVideoIn(BaseModel):
+    video_id: str = Field(pattern=r"^[A-Za-z0-9_-]{11}$")
+
+
+class LabCanalIn(BaseModel):
+    channel_id: str = Field(pattern=r"^UC[A-Za-z0-9_-]{22}$")
+
+
+@app.post("/laboratorio/video")
+def lab_video(body: LabVideoIn, authorization: str | None = Header(default=None)):
+    """Ficha DNA: análise local do vídeo + IA. Vídeo e quadros são apagados; a transcrição fica só no motor."""
+    supa = UserSupabase(_jwt(authorization))
+    return _errors(lambda: {"id": lab.start_video(supa, body.video_id)})
+
+
+@app.post("/laboratorio/canal")
+def lab_canal(body: LabCanalIn, authorization: str | None = Header(default=None)):
+    supa = UserSupabase(_jwt(authorization))
+    return _errors(lambda: {"id": lab.start_channel(supa, body.channel_id)})
+
+
+@app.post("/laboratorio/originalidade/{pid}")
+def lab_originalidade(pid: int, authorization: str | None = Header(default=None)):
+    """Medidor de originalidade: só código (shingles + cosseno), sem custo."""
+    supa = UserSupabase(_jwt(authorization))
+    return _errors(lambda: lab.originality(supa, pid))

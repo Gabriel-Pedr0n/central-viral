@@ -136,6 +136,8 @@ function channelsCard(chans, eleven) {
       mm.textContent = error ? error.message : data?.length ? "salvo ✓" : "não gravou";
     });
     return h("li", {}, h("strong", {}, c.name),
+      c.status === "planejado" ? h("span", { class: "st st-recente", title: "Criado pelo Laboratório (Plano de canal PT-BR)" }, " planejado ") : "",
+      c.inspiration_channel_id ? h("a", { class: "link-gold small", href: `#/laboratorio-de-clonagem?canal=${c.inspiration_channel_id}` }, " · ver plano") : "",
       ` · modo: ${MODES[c.default_visual_mode] || "Imagens"}${eleven ? ` · voz ElevenLabs: ${c.eleven_voice_name || "nenhuma"}` : ""}`,
       c.measured_wpm ? h("span", { class: "muted" }, ` · ritmo medido no último áudio: ${c.measured_wpm} palavras/min`) : "",
       h("div", { class: "nf-filters" }, n, h("label", { class: "nf-select" }, h("span", {}, "Palavras/min (estimativa)"), w), ok, mm), pn);
@@ -240,9 +242,20 @@ function stageRoteiro(pr, doc) {
   [hook, body].forEach((t) => t.addEventListener("input", () => { count.textContent = words(); }));
   const approve = h("button", { class: "btn-gold", type: "button" }, pr.stage_status.roteiro === "pronto" ? "Salvar alterações" : "Aprovar roteiro");
   approve.addEventListener("click", async () => {
-    await patch(pr.id, { script: { ...s, gancho_escolhido: hook.value.trim(), narracao: body.value.trim() },
-      stage_status: { ...pr.stage_status, roteiro: "pronto" } });
-    reload(pr.id);
+    const script = { ...s, gancho_escolhido: hook.value.trim(), narracao: body.value.trim() };
+    if (!pr.dna_sheet_id) {
+      await patch(pr.id, { script, stage_status: { ...pr.stage_status, roteiro: "pronto" } });
+      reload(pr.id);
+      return;
+    }
+    // veio do Laboratório: o medidor de originalidade (código) decide se libera
+    approve.disabled = true; setMsg(m, "Medindo a originalidade contra a referência…");
+    try {
+      await patch(pr.id, { script, stage_status: { ...pr.stage_status, roteiro: "revisar" } });
+      const o = await engine(`/laboratorio/originalidade/${pr.id}`, { method: "POST" });
+      if (!o.blocked) await patch(pr.id, { stage_status: { ...pr.stage_status, roteiro: "pronto" } });
+      reload(pr.id);
+    } catch (e) { setMsg(m, e.message, true); approve.disabled = false; }
   });
   return stageCard("roteiro", "1 · Roteiro", pr,
     h("div", { class: "card-label" }, "Revisão do gancho (0–3s): escolha um ou edite"),
@@ -253,6 +266,7 @@ function stageRoteiro(pr, doc) {
     })),
     hook,
     h("div", { class: "card-label" }, "Narração (continua depois do gancho)"), body,
+    pr.dna_sheet_id && originalityBox(pr),
     doc && [
       checks.length ? h("div", { class: "pd-gate" }, h("strong", { class: "small" }, `Checagens (${checks.length})`), h("ul", { class: "ai-list small" }, checks.map((c) => h("li", {}, c))))
         : h("div", { class: "pd-gate ok small" }, "✓ Checagens: todas as cenas citam fatos aprovados e não há acusação sem “suspeito/acusado”."),
@@ -261,6 +275,39 @@ function stageRoteiro(pr, doc) {
           (c.fatos_usados || []).length ? (c.fatos_usados || []).map((id) => { const f = doc.facts.find((x) => x.id === id); return h("span", { title: f?.fact || "fato não aprovado" }, `#${id} `); }) : h("span", { class: "text-bad" }, "nenhum"))))),
     ],
     h("div", { class: "ai-actions" }, approve, count, gen), m);
+}
+
+// ---------- medidor de originalidade (produções do Laboratório) ----------
+function originalityBox(pr) {
+  const o = pr.originality;
+  const m = msgBox();
+  const measure = h("button", { class: "btn-ghost bd-copy", type: "button", disabled: !online }, o ? "Medir de novo" : "Medir originalidade");
+  measure.addEventListener("click", async () => {
+    measure.disabled = true; setMsg(m, "Comparando com a transcrição da referência (no motor)…");
+    try { await engine(`/laboratorio/originalidade/${pr.id}`, { method: "POST" }); reload(pr.id); }
+    catch (e) { setMsg(m, e.message, true); measure.disabled = false; }
+  });
+  const rewrite = o?.passages?.length && h("button", { class: "btn-gold bd-copy", type: "button" }, "Reescrever estes trechos (IA, ~US$ 0,03)");
+  rewrite && rewrite.addEventListener("click", async () => {
+    rewrite.disabled = true; setMsg(m, "Reescrevendo só os trechos parecidos…");
+    try {
+      const res = await callAIPayload("reescrever_trechos", { production_id: pr.id, passages: o.passages.map((x) => x.trecho) });
+      if (res.status === "recusado") throw new Error("recusado pela IA");
+      await patch(pr.id, { script: { ...pr.script, narracao: res.output.narracao }, ai_cost_usd: Number(pr.ai_cost_usd) + Number(res.cost_usd || 0) });
+      await engine(`/laboratorio/originalidade/${pr.id}`, { method: "POST" });
+      reload(pr.id);
+    } catch (e) { setMsg(m, e.message, true); rewrite.disabled = false; }
+  });
+  return h("div", { class: `pd-gate ${o && !o.blocked ? "ok" : ""}` },
+    h("strong", { class: "small" }, "Medidor de originalidade "), h("span", { class: "who who-code" }, "Código"),
+    o ? h("p", { class: `small ${o.blocked ? "text-bad" : ""}` },
+      `Semelhança com a referência: ${String(o.pct).replace(".", ",")}% (limite ${o.limit_pct}%) — `,
+      o.blocked ? "BLOQUEADO: reescreva os trechos abaixo." : "liberado.",
+      ` Comparado com: ${o.compared_with === "traducao_pt" ? "a tradução da transcrição" : "a transcrição original"}. `,
+      h("span", { class: "muted" }, o.method))
+      : h("p", { class: "small muted" }, "Ainda não medido. O roteiro só é aprovado se ficar abaixo do limite."),
+    o?.passages?.length ? h("ul", { class: "ai-list small" }, o.passages.map((x) => h("li", {}, `${x.pct}% · “${x.trecho}”`))) : null,
+    h("div", { class: "ai-actions" }, measure, rewrite), m);
 }
 
 // ---------- desfazer a aprovação do visual ----------

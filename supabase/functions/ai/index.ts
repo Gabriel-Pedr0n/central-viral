@@ -13,6 +13,7 @@ import {
 import { FORMULA_FEATURES, FORMULA_SCHEMA, type FormulaFeature, prepareFormula, SYSTEM_FORMULA } from "./formulas.ts";
 import { prepareProducao, PRODUCAO_FEATURES, PRODUCAO_SCHEMAS, type ProducaoFeature, SYSTEM_PRODUCAO } from "./producao.ts";
 import { DOC_FEATURES, DOC_SCHEMAS, type DocFeature, prepareDoc, SYSTEM_DOC } from "./documental.ts";
+import { LAB_FEATURES, LAB_NO_STORE, LAB_SCHEMAS, type LabFeature, prepareLab, SYSTEM_LAB } from "./laboratorio.ts";
 
 const MODEL = "claude-sonnet-5-5";
 const PROMPT_VERSION = "v1";
@@ -44,7 +45,7 @@ class HttpError extends Error {
 }
 
 // ---------------- parâmetros (whitelist) ----------------
-type Feature = "cacar_tema" | "dobra_nicho" | DesmontarFeature | FormulaFeature | ProducaoFeature | DocFeature;
+type Feature = "cacar_tema" | "dobra_nicho" | DesmontarFeature | FormulaFeature | ProducaoFeature | DocFeature | LabFeature;
 interface Params {
   mode: "nicho" | "canal";
   category: string | null;
@@ -343,6 +344,13 @@ Deno.serve(async (req) => {
       inputHash = await sha256(JSON.stringify({ feature, key: prep.key, PROMPT_VERSION, MODEL }));
       sampleSize = prep.sample;
       request = { system: SYSTEM_DOC, content: prep.content, schema: DOC_SCHEMAS[feature as DocFeature] };
+    } else if (typeof body.feature === "string" && LAB_FEATURES.has(body.feature)) {
+      feature = body.feature as LabFeature;
+      const prep = await prepareLab(feature as LabFeature, body.payload, userDb);
+      params = prep.params;
+      inputHash = await sha256(JSON.stringify({ feature, key: prep.key, PROMPT_VERSION, MODEL }));
+      sampleSize = prep.sample;
+      request = { system: SYSTEM_LAB, content: prep.content, schema: LAB_SCHEMAS[feature as LabFeature] };
     } else {
       const parsed = parseBody(body);
       feature = parsed.feature;
@@ -358,8 +366,9 @@ Deno.serve(async (req) => {
       request = { system: SYSTEM, content: userPrompt(feature, parsed.params, data), schema: SCHEMAS[feature as "cacar_tema" | "dobra_nicho"] };
     }
 
+    const noStore = LAB_NO_STORE.has(feature);
     // cache
-    if (!force) {
+    if (!force && !noStore) {
       const { data: hit } = await admin.from("ai_results").select("id,output,created_at,model")
         .eq("user_id", user.id).eq("feature", feature).eq("input_hash", inputHash).maybeSingle();
       if (hit) {
@@ -418,6 +427,11 @@ Deno.serve(async (req) => {
       return reply(502, { error: "a IA devolveu uma resposta em formato inesperado" });
     }
 
+    if (noStore) {
+      // saída de material de terceiros (tradução da referência): não fica no banco; vai só para o motor local
+      await log({ status: "ok", ...tokens, cost_usd: cost });
+      return reply(200, { status: "ok", from_cache: false, output, cost_usd: cost, model: resp.model, ...tokens, sample_size: sampleSize });
+    }
     const { data: saved, error: saveErr } = await admin.from("ai_results").upsert({
       user_id: user.id, feature, input_hash: inputHash, params, output, model: resp.model, prompt_version: PROMPT_VERSION,
       created_at: new Date().toISOString(),
