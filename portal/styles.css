@@ -626,3 +626,11 @@ a.vv-title:hover { color: var(--gold); }
 .lab-kv > div { margin: 2px 0; font-size: 13px; }
 .lab-ideas { padding-left: 18px; display: grid; gap: 10px; }
 .lab-ideas > li { margin: 0; }
+
+/* ---------- Fase 3: Estúdio Visual ---------- */
+.vb-scenes { padding-left: 0; list-style: none; display: grid; gap: 8px; }
+.vb-scene { border: 1px solid var(--border, #2a2a2e); border-radius: 8px; padding: 8px 10px; }
+.vb-thumbs { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 8px; }
+.vb-thumbs > div { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-start; }
+.vb-thumb16 { width: 100%; max-width: 320px; border-radius: 6px; }
+.vb-thumb9 { width: 90px; border-radius: 6px; }

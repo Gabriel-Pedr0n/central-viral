@@ -50,6 +50,20 @@ def narrate(supa: UserSupabase, pid: int, voice_id: str) -> dict:
 
 
 # ---------- mídia das cenas ----------
+def scene_media(scenes: list[dict], i: int) -> dict:
+    """Mídia da cena; se a cena reaproveita a imagem de outra (reuse_of), usa a mídia daquela."""
+    s = scenes[i]
+    m = s.get("media") or {}
+    if not m.get("path") and s.get("reuse_of") is not None:
+        j = int(s["reuse_of"])
+        if 0 <= j < len(scenes) and j != i:
+            m = scenes[j].get("media") or {}
+    if not m.get("path"):
+        raise ValueError(f"a cena {i + 1} não tem imagem nem reaproveitamento")
+    return m
+
+
+
 def _credits(scenes: list[dict]) -> list[dict]:
     out, seen = [], set()
     for s in scenes:
@@ -127,10 +141,10 @@ def _render_job(supa: UserSupabase, pid: int, music: dict | None, volume_db: flo
         (tmp / "narracao.mp3").write_bytes(supa.download(nar["path"]))
         scenes = []
         for i, s in enumerate(pr["scenes"]):
-            m = s["media"]
+            m = scene_media(pr["scenes"], i)
             f = tmp / f"src_{i:02d}{Path(m['path']).suffix}"
             f.write_bytes(supa.download(m["path"]))
-            scenes.append({"file": f, "kind": m["kind"], "frase": s.get("frase"),
+            scenes.append({"file": f, "kind": m["kind"], "frase": s.get("frase"), "framing": s.get("framing") or "normal",
                            "fit": s.get("fit") or "hold", "keep_audio": bool(s.get("keep_audio"))})
         mfile = None
         if music and music.get("source") == "pasta":
@@ -198,7 +212,7 @@ def start_approve(supa: UserSupabase, pid: int, voice_id: str, music: dict | Non
     if pr["stage_status"].get("roteiro") != "pronto":
         raise ValueError("aprove o roteiro antes")
     scenes = pr.get("scenes") or []
-    missing = [s["idx"] + 1 for s in scenes if not (s.get("media") or {}).get("path")]
+    missing = [i + 1 for i, s in enumerate(scenes) if not (s.get("media") or {}).get("path") and s.get("reuse_of") is None]
     if not scenes or missing:
         raise ValueError(f"cenas sem arquivo: {missing}")
     supa.set_stage(pid, "montagem", "gerando")

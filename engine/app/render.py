@@ -52,7 +52,22 @@ def probe(path: Path) -> dict:
 AUDIO_OUT = ["-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2"]
 
 
-def _segment(src: Path, kind: str, dur: float, out: Path, cwd: Path, fit: str = "hold", keep_audio: bool = False) -> None:
+def _zoompan(framing: str, frames: int) -> str:
+    """Movimento da imagem na cena (reaproveitar a mesma imagem em cenas diferentes sem parecer repetida)."""
+    mid_x, mid_y = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
+    if framing == "zoom_out":
+        return f"zoompan=z='max(1.15-0.0009*on,1.0)':x='{mid_x}':y='{mid_y}'"
+    if framing == "pan_esquerda":
+        return f"zoompan=z=1.15:x='(iw-iw/zoom)*(1-on/{frames})':y='{mid_y}'"
+    if framing == "pan_direita":
+        return f"zoompan=z=1.15:x='(iw-iw/zoom)*on/{frames}':y='{mid_y}'"
+    if framing == "detalhe":
+        return f"zoompan=z='min(1.35+0.0006*on,1.5)':x='{mid_x}':y='{mid_y}'"
+    return f"zoompan=z='min(zoom+0.0009,1.15)':x='{mid_x}':y='{mid_y}'"
+
+
+def _segment(src: Path, kind: str, dur: float, out: Path, cwd: Path, fit: str = "hold", keep_audio: bool = False,
+             framing: str = "normal") -> None:
     """Gera um trecho 1080×1920 com áudio (silêncio, ou o do clipe se keep_audio).
     Clipes: recorte no centro (nunca deformar); mais curto que a fala → 'hold' (segura o último quadro) ou 'loop';
     mais longo → corta no tempo da fala."""
@@ -79,7 +94,7 @@ def _segment(src: Path, kind: str, dur: float, out: Path, cwd: Path, fit: str = 
         sw, sh = int(W * 1.15), int(H * 1.15)
         _ff(["-loop", "1", "-i", src.name, *silence, "-t", f"{dur:.3f}",
              "-vf", (f"scale={sw}:{sh}:force_original_aspect_ratio=increase,crop={sw}:{sh},"
-                     f"zoompan=z='min(zoom+0.0009,1.15)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames}:s={W}x{H}:fps={FPS},"
+                     f"{_zoompan(framing, frames)}:d={frames}:s={W}x{H}:fps={FPS},"
                      f"{fade},format=yuv420p"),
              "-map", "0:v", "-map", "1:a",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", *AUDIO_OUT, out.name], cwd)
@@ -128,7 +143,8 @@ def _segments(workdir: Path, scenes: list[dict], times) -> None:
     seg_list = []
     for i, (sc, (st, en)) in enumerate(zip(scenes, times)):
         seg = workdir / f"seg_{i:03d}.mp4"
-        _segment(sc["file"], sc["kind"], en - st, seg, workdir, sc.get("fit", "hold"), sc.get("keep_audio", False))
+        _segment(sc["file"], sc["kind"], en - st, seg, workdir, sc.get("fit", "hold"), sc.get("keep_audio", False),
+                 sc.get("framing", "normal"))
         seg_list.append(f"file '{seg.name}'")
     (workdir / "lista.txt").write_text("\n".join(seg_list) + "\n", encoding="utf-8")
 
@@ -152,7 +168,8 @@ def assemble(workdir: Path, scenes: list[dict], narration: Path, words: list[dic
     seg_list = []
     for i, (sc, (st, en)) in enumerate(zip(scenes, times)):
         seg = workdir / f"seg_{i:03d}.mp4"
-        _segment(sc["file"], sc["kind"], en - st, seg, workdir, sc.get("fit", "hold"), sc.get("keep_audio", False))
+        _segment(sc["file"], sc["kind"], en - st, seg, workdir, sc.get("fit", "hold"), sc.get("keep_audio", False),
+                 sc.get("framing", "normal"))
         seg_list.append(f"file '{seg.name}'")
     (workdir / "lista.txt").write_text("\n".join(seg_list) + "\n", encoding="utf-8")
     write_ass(words, workdir / "legenda.ass")

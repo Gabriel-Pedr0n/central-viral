@@ -306,7 +306,7 @@ function batchUpload(env, mode, wpm) {
 export function approvalGate(env) {
   const { pr, channel } = env;
   const scenes = pr.scenes || [];
-  const all = scenes.length && scenes.every((s) => s.media?.path) && (!env.sceneOk || scenes.every(env.sceneOk));
+  const all = scenes.length && scenes.every((s) => s.media?.path || s.reuse_of != null) && (!env.sceneOk || scenes.filter((s) => s.media?.path).every(env.sceneOk));
   const noCredit = env.sceneOk ? scenes.filter((s) => s.media?.path && !env.sceneOk(s)).map((s) => s.idx + 1) : [];
   const wpm = Number(channel?.wpm) || DEFAULT_WPM;
   const s = pr.script || {};

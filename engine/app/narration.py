@@ -319,7 +319,7 @@ def preview(supa: UserSupabase, pid: int) -> dict:
     scenes = pr.get("scenes") or []
     if not text or not scenes:
         raise ValueError("a produção precisa de roteiro e cenas")
-    missing = [i + 1 for i, s in enumerate(scenes) if not (s.get("media") or {}).get("path")]
+    missing = [i + 1 for i, s in enumerate(scenes) if not (s.get("media") or {}).get("path") and s.get("reuse_of") is None]
     if missing:
         raise ValueError(f"cenas sem imagem/clipe: {missing}")
     ch = _channel(supa, pr.get("channel_id"))
@@ -330,11 +330,13 @@ def preview(supa: UserSupabase, pid: int) -> dict:
     tmp = new_tmp()
     try:
         items = []
+        from .production import scene_media
         for i, s in enumerate(scenes):
-            m = s["media"]
+            m = scene_media(scenes, i)
             f = tmp / f"src_{i:02d}{Path(m['path']).suffix}"
             f.write_bytes(supa.download(m["path"]))
-            items.append({"file": f, "kind": m["kind"], "fit": s.get("fit") or "hold", "keep_audio": bool(s.get("keep_audio"))})
+            items.append({"file": f, "kind": m["kind"], "fit": s.get("fit") or "hold", "keep_audio": bool(s.get("keep_audio")),
+                          "framing": s.get("framing") or "normal"})
         out = tmp / "previa.mp4"
         info = render.assemble_silent(tmp, items, times, words, dur, out)
         path = f"{_base(supa, pid)}/previa_muda.mp4"

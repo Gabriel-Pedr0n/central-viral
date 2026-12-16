@@ -11,7 +11,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import __version__, breakdown, lab, media, narration, production, render, research, tts
+from . import __version__, breakdown, lab, media, thumbs, narration, production, render, research, tts
 from .config import ALLOWED_ORIGINS
 from .supa import SupabaseError, UserSupabase
 
@@ -100,7 +100,7 @@ def _errors(fn):
         raise HTTPException(400, str(e)) from e
     except SupabaseError as e:
         raise HTTPException(401 if e.status in (401, 403) else 502, f"Supabase: {e}") from e
-    except (tts.TTSError, media.MediaError, render.RenderError, research.ResearchError, narration.NarrationError, lab.LabError) as e:
+    except (tts.TTSError, media.MediaError, render.RenderError, research.ResearchError, narration.NarrationError, lab.LabError, thumbs.ThumbError) as e:
         raise HTTPException(502, str(e)) from e
     except HTTPException:
         raise
@@ -338,3 +338,22 @@ def lab_originalidade(pid: int, authorization: str | None = Header(default=None)
     """Medidor de originalidade: só código (shingles + cosseno), sem custo."""
     supa = UserSupabase(_jwt(authorization))
     return _errors(lambda: lab.originality(supa, pid))
+
+
+# ---------- Estúdio Visual: 3 thumbs (texto aplicado pelo motor) ----------
+class ThumbItem(BaseModel):
+    texto: str = Field(min_length=1, max_length=40)
+    scene_idx: int | None = Field(default=None, ge=0, le=500)
+    path: str | None = Field(default=None, max_length=300)
+    conceito: str | None = Field(default=None, max_length=300)
+
+
+class ThumbsIn(BaseModel):
+    items: list[ThumbItem] = Field(min_length=1, max_length=3)
+
+
+@app.post("/producao/{pid}/thumbs")
+def producao_thumbs(pid: int, body: ThumbsIn, authorization: str | None = Header(default=None)):
+    """Gera até 3 thumbs em 1280×720 e 1080×1920 a partir das cenas (ou de uploads). Código, sem custo."""
+    supa = UserSupabase(_jwt(authorization))
+    return _errors(lambda: {"thumbs": thumbs.make_variants(supa, pid, [i.model_dump() for i in body.items])})

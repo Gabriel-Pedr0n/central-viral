@@ -4,6 +4,7 @@ import { h, fill, fmtUsd, fmtInt, timeAgo } from "../dom.js";
 import { engineRequest, onEngineChange } from "../engine.js";
 import { callAIPayload } from "../ai.js";
 import { approvalGate, MODES, stageVisual as stageVisualNew } from "./production-visual.js";
+import { stageBible } from "./production-bible.js";
 import { durationInfo, elevenEnabled, NARRATION_MODES, previewBlock, stageNarracaoPlug } from "./production-narration.js";
 import { buildDescription, creditEditor, DEFAULT_DISCLAIMER, loadDoc, sceneCreditOk, scriptChecks, stagePesquisa } from "./production-doc.js";
 
@@ -49,6 +50,7 @@ async function renderList(main) {
   const modeSel = h("select", { "aria-label": "Modo visual" }, Object.entries(MODES).map(([k, l]) => opt(k, l)));
   const chanOf = () => (chans || []).find((c) => String(c.id) === chanSel.value);
   chanSel.addEventListener("change", () => { modeSel.value = chanOf()?.default_visual_mode || "imagens"; });
+  const fmtSel = h("select", { "aria-label": "Formato" }, opt("long", "Vídeo longo 16:9 (principal)"), opt("shorts", "Short 9:16"));
   const docChk = h("input", { type: "checkbox" });
   const btn = h("button", { class: "btn-gold", type: "button" }, "Criar produção");
   const m = msgBox();
@@ -58,7 +60,7 @@ async function renderList(main) {
     const { data, error } = await supabase.from("productions").insert({
       user_id: ctx.session.user.id, idea_id: idea.id, formula_id: Number(formSel.value) || null,
       channel_id: Number(chanSel.value) || null, title: idea.title.slice(0, 300),
-      visual_mode: modeSel.value, style_block: chanOf()?.default_style_block || null,
+      visual_mode: modeSel.value, style_block: chanOf()?.default_style_block || null, format: fmtSel.value,
       narration_mode: chanOf()?.narration_mode === "elevenlabs" ? "elevenlabs" : (chanOf()?.narration_mode || "upload"),
       pronunciation_note: chanOf()?.pronunciation_note || null,
       documental: docChk.checked, disclaimer: docChk.checked ? DEFAULT_DISCLAIMER : null,
@@ -75,6 +77,7 @@ async function renderList(main) {
         h("label", { class: "nf-select pd-grow" }, h("span", {}, "Ideia"), ideaSel),
         h("label", { class: "nf-select" }, h("span", {}, "Fórmula"), formSel),
         h("label", { class: "nf-select" }, h("span", {}, "Canal (voz)"), chanSel),
+        h("label", { class: "nf-select" }, h("span", {}, "Formato"), fmtSel),
         h("label", { class: "nf-select" }, h("span", {}, "Modo visual"), modeSel),
         h("label", { class: "small pd-doc-toggle" }, docChk, " Documental com fontes (true crime / história real)")),
       h("div", { class: "ai-actions" }, btn), m),
@@ -175,6 +178,7 @@ async function renderDetail(main, pid) {
   const sections = [
     doc && stagePesquisa(env, doc),
     stageRoteiro(pr, doc),
+    ...(await stageBible(env)),
     stageVisualNew(env),
     pr.stage_status.roteiro === "pronto" && h("section", { class: "card bd-section pd-stage" },
       h("h2", { class: "ai-group-title" }, "Aprovar visual"),
