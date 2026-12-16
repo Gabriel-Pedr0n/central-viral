@@ -15,6 +15,7 @@ import { renderBreakdown } from "./pages/breakdown.js";
 import { renderFormulas } from "./pages/formulas.js";
 import { renderProduction } from "./pages/production.js";
 import { renderWallet } from "./pages/wallet.js";
+import { renderLibrary } from "./pages/library.js";
 
 // Seções com tela própria; as demais mostram "em breve".
 const PAGES = {
@@ -29,6 +30,7 @@ const PAGES = {
   "formulas": renderFormulas,
   "producao": renderProduction,
   "carteira": renderWallet,
+  "biblioteca": renderLibrary,
   "recentes-bombando": renderRecentes,
   "laboratorio-de-clonagem": renderLab,
   "redes-sociais": renderSocialSoon,

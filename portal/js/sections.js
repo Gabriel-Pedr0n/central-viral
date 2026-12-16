@@ -30,6 +30,7 @@ export const NAV = {
     { id: "ideias-salvas", label: "Ideias Salvas", icon: "✦" },
     { id: "mural-de-resultados", label: "Mural de Resultados", icon: "★", phase: 5 },
     { id: "painel-de-especialistas", label: "Painel de Especialistas", icon: "⚖" },
+    { id: "biblioteca", label: "Biblioteca de Conhecimento", icon: "❡" },
     { id: "oraculo", label: "Oráculo", icon: "◉" },
   ],
   social: [

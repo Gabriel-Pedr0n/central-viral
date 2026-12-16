@@ -18,6 +18,7 @@ import { prepareVisual, SYSTEM_VISUAL, VISUAL_FEATURES, VISUAL_SCHEMAS, type Vis
 import { LONGO_FEATURES, LONGO_SCHEMAS, type LongoFeature, prepareLongo, SYSTEM_LONGO } from "./longo.ts";
 import { FATOS_FEATURES, FATOS_SCHEMAS, type FatosFeature, prepareFatos, SYSTEM_FATOS } from "./fatos.ts";
 import { EXPERT_FEATURES, EXPERT_SCHEMA, type ExpertFeature, prepareExpert, SYSTEM_EXPERT } from "./especialistas.ts";
+import { BIBLIO_FEATURES, BIBLIO_SCHEMA, type BiblioFeature, prepareBiblio, SYSTEM_BIBLIO } from "./biblioteca.ts";
 
 const MODEL = "claude-sonnet-5-5";
 const PROMPT_VERSION = "v1";
@@ -49,7 +50,7 @@ class HttpError extends Error {
 }
 
 // ---------------- parâmetros (whitelist) ----------------
-type Feature = "cacar_tema" | "dobra_nicho" | DesmontarFeature | FormulaFeature | ProducaoFeature | DocFeature | LabFeature | VisualFeature | LongoFeature | FatosFeature | ExpertFeature;
+type Feature = "cacar_tema" | "dobra_nicho" | DesmontarFeature | FormulaFeature | ProducaoFeature | DocFeature | LabFeature | VisualFeature | LongoFeature | FatosFeature | ExpertFeature | BiblioFeature;
 interface Params {
   mode: "nicho" | "canal";
   category: string | null;
@@ -317,6 +318,7 @@ Deno.serve(async (req) => {
     let inputHash: string;
     let sampleSize: number;
     let request: { system: string; content: string | unknown[]; schema: Record<string, unknown> };
+    let bypass: { limiteUsd: number; gastoUsd: number } | null = null;  // "liberar só esta parte" (Biblioteca)
 
     if (typeof body.feature === "string" && DESMONTAR_FEATURES.has(body.feature)) {
       // dados enviados pelo motor local (validados aqui)
@@ -383,6 +385,14 @@ Deno.serve(async (req) => {
       inputHash = await sha256(JSON.stringify({ feature, key: prep.key, PROMPT_VERSION, MODEL }));
       sampleSize = 1;
       request = { system: SYSTEM_EXPERT, content: prep.content, schema: EXPERT_SCHEMA };
+    } else if (typeof body.feature === "string" && BIBLIO_FEATURES.has(body.feature)) {
+      feature = body.feature as BiblioFeature;
+      const prep = await prepareBiblio(body.payload, userDb);
+      params = prep.params;
+      bypass = prep.bypass;
+      inputHash = await sha256(JSON.stringify({ feature, key: prep.key, PROMPT_VERSION, MODEL }));
+      sampleSize = 1;
+      request = { system: SYSTEM_BIBLIO, content: prep.content, schema: BIBLIO_SCHEMA };
     } else {
       const parsed = parseBody(body);
       feature = parsed.feature;
@@ -414,7 +424,8 @@ Deno.serve(async (req) => {
     const limits = await readLimits(admin, user.id);
     const month = await usageSince(admin, user.id, startOfMonthSP());
     const today = await usageSince(admin, user.id, startOfDaySP());
-    if (month.cost >= limits.monthlyBudgetUsd) {
+    const liberadoOk = bypass !== null && bypass.gastoUsd < bypass.limiteUsd;
+    if (month.cost >= limits.monthlyBudgetUsd && !liberadoOk) {
       await log({ status: "limite", error: "orçamento mensal" });
       return reply(429, { error: `orçamento de IA do mês atingido (US$ ${month.cost.toFixed(2)} de US$ ${limits.monthlyBudgetUsd}). Ajuste em Configurações.` });
     }

@@ -7,6 +7,11 @@ import { PayloadError } from "./desmontar.ts";
 export type ExpertFeature = "especialista";
 export const EXPERT_FEATURES = new Set<string>(["especialista"]);
 
+const THEMES_BY_EXPERT: Record<string, string[]> = {
+  monetizacao: ["monetizacao", "consistencia"], retencao: ["gancho", "retencao"], roteirista: ["roteiro", "gancho"],
+  titulo_thumb: ["titulo", "thumbnail"], seo: ["seo", "titulo"], canal_nicho: ["nicho", "consistencia", "monetizacao"],
+};
+
 export const EXPERTS: Record<string, { nome: string; v: string; foco: string; criterios: string[] }> = {
   monetizacao: {
     nome: "Estrategista de Monetização (YPP)", v: "1",
@@ -129,6 +134,16 @@ export async function prepareExpert(raw: unknown, db: SupabaseClient) {
       .order("created_at", { ascending: false }).limit(5);
     canal = { canal: ch, ultimos_videos: irmaos ?? [] };
   }
+  // Biblioteca: só princípios APROVADOS de livros LIGADOS, dos temas deste especialista (sem citar a fonte)
+  const temas = THEMES_BY_EXPERT[key] ?? [];
+  let principios: string[] = [];
+  const { data: livros } = await db.from("knowledge_books").select("id").eq("enabled", true);
+  const ids = (livros ?? []).map((b) => b.id);
+  if (ids.length && temas.length) {
+    const { data: pr2 } = await db.from("knowledge_principles").select("text").eq("status", "aprovado").in("theme", temas).in("book_id", ids)
+      .order("reviewed_at", { ascending: false }).limit(15);
+    principios = (pr2 ?? []).map((x) => x.text);
+  }
   const dados = {
     titulo_provisorio: pr.title,
     duracao_s: (pr.render as Record<string, unknown> | null)?.duration_s ?? null,
@@ -138,10 +153,11 @@ export async function prepareExpert(raw: unknown, db: SupabaseClient) {
     thumbs: ((pub.thumb_concepts ?? []) as Record<string, unknown>[]).map((t, i) => ({ indice: i, texto: t.texto, conceito: t.conceito_pt })),
     metricas_reais: null,
     canal,
+    principios_da_biblioteca: principios,
   };
   return {
     params: { production_id: pr.id, expert: key, v: ex.v },
     key: { pid: pr.id, key, v: ex.v, d: dados },
-    content: `<dados>\n${JSON.stringify(dados)}\n</dados>\n\nVocê é o ${ex.nome}. Foco: ${ex.foco}.\nCritérios (use exatamente estes nomes em "criterio"):\n${ex.criterios.map((c, i) => `${i + 1}. ${c}`).join("\n")}\n\nTarefa: dê a nota de 0 a 100, os pontos fortes, os problemas (com o critério) e de 1 a 6 correções prontas para aplicar, a mais importante primeiro. Para trocar uma cena, use alvo "cena", indice = idx e texto_atual = a frase inteira atual da cena.`,
+    content: `<dados>\n${JSON.stringify(dados)}\n</dados>\n\nVocê é o ${ex.nome}. Foco: ${ex.foco}.\nCritérios (use exatamente estes nomes em "criterio"):\n${ex.criterios.map((c, i) => `${i + 1}. ${c}`).join("\n")}\n\nTarefa: dê a nota de 0 a 100, os pontos fortes, os problemas (com o critério) e de 1 a 6 correções prontas para aplicar, a mais importante primeiro. Para trocar uma cena, use alvo "cena", indice = idx e texto_atual = a frase inteira atual da cena.${principios.length ? " Use os princípios_da_biblioteca só quando forem relevantes, sem citar fonte; peso: métricas reais > políticas do YouTube > biblioteca." : ""}`,
   };
 }

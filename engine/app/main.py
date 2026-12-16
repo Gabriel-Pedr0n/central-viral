@@ -13,7 +13,7 @@ from starlette.background import BackgroundTask
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import __version__, breakdown, lab, media, pacote, thumbs, narration, production, render, research, tts
+from . import __version__, biblioteca, breakdown, lab, media, pacote, thumbs, narration, production, render, research, tts
 from .config import ALLOWED_ORIGINS
 from .supa import SupabaseError, UserSupabase
 
@@ -373,3 +373,32 @@ def producao_pacote(pid: int, body: PacoteIn, authorization: str | None = Header
     path = _errors(lambda: pacote.build_zip(supa, pid, body.textos))
     return FileResponse(path, media_type="application/zip", filename=path.name,
                         background=BackgroundTask(shutil.rmtree, path.parent, ignore_errors=True))
+
+
+# ---------------- Biblioteca de Conhecimento (Fase 5B.2): o texto do livro fica só neste motor ----------------
+@app.post("/biblioteca/livro")
+async def biblioteca_livro(request: Request, filename: str = Query(..., max_length=200), title: str = Query("", max_length=300),
+                           authorization: str | None = Header(default=None)):
+    """Recebe PDF/EPUB/TXT (corpo bruto), guarda em engine/workspace/biblioteca/ e devolve partes e estimativas. Sem IA."""
+    supa = UserSupabase(_jwt(authorization))
+    data = await request.body()
+    return _errors(lambda: biblioteca.ingest(supa, filename, title, data))
+
+
+class ParteIn(BaseModel):
+    de: int = Field(ge=1)
+    ate: int = Field(ge=1)
+
+
+@app.post("/biblioteca/{book_id}/parte")
+def biblioteca_parte(book_id: int, body: ParteIn, authorization: str | None = Header(default=None)):
+    """Parte personalizada (até 400 páginas), com estimativa de custo. Sem IA."""
+    supa = UserSupabase(_jwt(authorization))
+    return _errors(lambda: biblioteca.add_part(supa, book_id, body.de, body.ate))
+
+
+@app.post("/biblioteca/{book_id}/parte/{n}/extrair")
+def biblioteca_extrair(book_id: int, n: int, authorization: str | None = Header(default=None)):
+    """Extrai princípios da parte (IA, um bloco de ~40 páginas por chamada). O portal confirma o custo antes."""
+    supa = UserSupabase(_jwt(authorization))
+    return _errors(lambda: biblioteca.start_extract(supa, book_id, n))

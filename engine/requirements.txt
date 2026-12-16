@@ -10,3 +10,4 @@ trafilatura>=2.0,<3
 faster-whisper>=1.1,<2
 # Thumbnails: texto aplicado pelo motor (nítido), 1280x720 e 1080x1920
 pillow>=11,<13
+pypdf==5.1.0
