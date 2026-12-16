@@ -118,8 +118,19 @@ def whisper_ready() -> bool:
     return importlib.util.find_spec("faster_whisper") is not None
 
 
+def load_pcm(path: Path):
+    """Decodifica com o ffmpeg do sistema para PCM float32 16 kHz mono (o faster-whisper aceita o array direto).
+    Evita o av.open() do faster-whisper, que quebra com PyAV 19+ (argumento metadata_errors removido)."""
+    import numpy as np
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(path), "-f", "f32le", "-ac", "1", "-ar", "16000", "-"],
+                       capture_output=True, timeout=1800)
+    if r.returncode != 0:
+        raise NarrationError(f"ffmpeg: {(r.stderr.decode('utf-8', 'replace') or 'falhou').strip().splitlines()[-1]}"[:300])
+    return np.frombuffer(r.stdout, dtype=np.float32).copy()
+
+
 def transcribe(path: Path, lang: str = "pt", prompt: str | None = None) -> list[dict]:
-    segs, _ = _whisper().transcribe(str(path), language=lang, word_timestamps=True, vad_filter=False,
+    segs, _ = _whisper().transcribe(load_pcm(path), language=lang, word_timestamps=True, vad_filter=False,
                                     initial_prompt=(prompt or None) and prompt[:800], beam_size=5)
     words = []
     for seg in segs:

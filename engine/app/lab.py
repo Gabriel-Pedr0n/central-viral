@@ -156,7 +156,7 @@ def _transcript(info: dict, workdir: Path, duration: float) -> tuple[str, dict]:
     if not files:
         return "", {"source": "nenhuma", "words": 0}
     model = narration._whisper()
-    segs_iter, meta = model.transcribe(str(files[0]), language=None, vad_filter=True, beam_size=5)
+    segs_iter, meta = model.transcribe(narration.load_pcm(files[0]), language=None, vad_filter=True, beam_size=5)
     segs = [(s.start, s.text.strip()) for s in segs_iter if s.text.strip()]
     files[0].unlink(missing_ok=True)
     text, tinfo = build_transcript(segs, int(duration) or info.get("duration"))

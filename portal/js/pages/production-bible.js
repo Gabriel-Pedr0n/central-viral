@@ -256,15 +256,19 @@ function thumbsCard(env, bible) {
     } catch (e) { say(m, e.message, true); gen.disabled = false; }
   });
   const withImg = pr.scenes.filter((s) => s.media?.path && s.media.kind !== "video");
+  // imagens guardadas (ex.: a antiga da cena 1) também servem de fundo
+  const reserva = (pub.imagens_reserva || []).filter((x) => x?.path && x.kind !== "video");
   const rows = concepts.map((c, i) => {
     const txt = h("input", { class: "nf-search", maxlength: 40, value: c.texto });
     const wc = h("span", { class: "small" });
     const count = () => { const n = txt.value.trim().split(/\s+/).filter(Boolean).length; wc.textContent = `${n}/4 palavras`; wc.className = `small ${n > 4 ? "text-bad" : "muted"}`; };
     txt.addEventListener("input", count); count();
     const sel = h("select", { "aria-label": `Fundo da thumb ${i + 1}` }, h("option", { value: "" }, withImg.length ? "Escolha a cena de fundo" : "Nenhuma cena com imagem ainda"),
-      withImg.map((s) => h("option", { value: s.idx }, `Cena ${s.idx + 1}`)));
+      withImg.map((s) => h("option", { value: s.idx }, `Cena ${s.idx + 1}`)),
+      reserva.map((x, k) => h("option", { value: `r${k}` }, `Guardada: ${x.origem || `imagem ${k + 1}`}`)));
     if (withImg.some((s) => s.idx === c.cena_sugerida)) sel.value = String(c.cena_sugerida);
     else if (withImg[i]) sel.value = String(withImg[i].idx);
+    else if (reserva.length) sel.value = "r0";
     return { c, txt, sel, el: h("div", { class: "card" }, h("strong", { class: "small" }, `Thumb ${i + 1}: `), h("span", { class: "small" }, c.conceito_pt),
       h("div", { class: "nf-filters" }, txt, wc, sel, copyBtn("Copiar prompt do fundo", () => expandCodes(c.prompt_fundo_en, bible)))) };
   });
@@ -272,10 +276,15 @@ function thumbsCard(env, bible) {
   make && make.addEventListener("click", async () => {
     make.disabled = true; say(m, "Montando no motor…");
     try {
-      const items = rows.map((r) => ({ texto: r.txt.value.trim() || r.c.texto, scene_idx: r.sel.value === "" ? null : Number(r.sel.value), conceito: r.c.conceito_pt }));
-      if (items.some((x) => x.scene_idx == null)) throw new Error("escolha a cena de fundo de cada thumb (ou suba imagens nas cenas)");
+      const items = rows.map((r) => {
+        const v = r.sel.value;
+        const bg = v.startsWith("r") ? { path: reserva[Number(v.slice(1))]?.path } : { scene_idx: v === "" ? null : Number(v) };
+        return { texto: r.txt.value.trim() || r.c.texto, conceito: r.c.conceito_pt, ...bg };
+      });
+      // regra das 4 palavras primeiro (vale mesmo sem fundo escolhido)
       const longas = items.map((x, k) => [k + 1, x.texto.split(/\s+/).filter(Boolean).length]).filter(([, n]) => n > 4);
       if (longas.length) throw new Error(`texto com mais de 4 palavras na thumb ${longas.map(([k]) => k).join(", ")}: encurte antes de montar`);
+      if (items.some((x) => !x.path && x.scene_idx == null)) throw new Error("escolha o fundo de cada thumb (cena com imagem ou imagem guardada)");
       await env.engine(`/producao/${pr.id}/thumbs`, { method: "POST", body: { items } });
       env.reload();
     } catch (e) { say(m, e.message, true); make.disabled = false; }

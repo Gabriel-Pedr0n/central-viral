@@ -180,7 +180,8 @@ function audioSeconds(file) {
 export function previewBlock(env) {
   const { pr } = env;
   const pv = pr.preview || {};
-  const ready = (pr.scenes || []).length && (pr.scenes || []).every((s) => s.media?.path);
+  const longo = pr.format === "long"; // vídeo longo: cena sem imagem vira cartela "imagem pendente"
+  const ready = (pr.scenes || []).length && (longo || (pr.scenes || []).every((s, i, all) => s.media?.path || (s.reuse_of != null && all[s.reuse_of]?.media?.path)));
   const btn = h("button", { class: "btn-ghost", type: "button", disabled: !ready || !env.online || pv.status === "gerando" },
     pv.status === "gerando" ? "Gerando prévia…" : pv.path ? "Gerar prévia muda de novo" : "Prévia muda (sem voz)");
   const msg = h("div", { class: "ai-status small" });
@@ -192,7 +193,7 @@ export function previewBlock(env) {
   const player = h("div");
   if (pv.path) env.signed(pv.path).then((u) => u && fill(player, h("video", { class: "pd-video", controls: true, src: u, playsinline: true })));
   return h("div", { class: "pd-preview" },
-    h("div", { class: "ai-actions" }, btn, !ready && h("span", { class: "small muted" }, " Preencha todas as cenas.")),
+    h("div", { class: "ai-actions" }, btn, !ready && h("span", { class: "small muted" }, " Preencha todas as cenas."), longo && h("span", { class: "small muted" }, " Cenas sem imagem aparecem como “imagem pendente”.")),
     pv.status === "erro" && h("div", { class: "small text-bad" }, pv.error),
     pv.path && h("p", { class: "small muted" }, `Prévia: ${pv.duration_s}s estimados a ${pv.wpm} palavras/min · sem voz · não publicar`),
     player, msg);

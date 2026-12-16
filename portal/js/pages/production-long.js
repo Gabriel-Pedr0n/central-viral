@@ -41,7 +41,7 @@ export function chaptersFor(pr, wpm) {
   if (caps.length < 3) issues.push("o YouTube exige pelo menos 3 capítulos");
   caps.forEach((c) => { if (c.end - c.start < 10) issues.push(`“${c.titulo}” tem menos de 10 s`); });
   const total = times.length ? times[times.length - 1][1] : 0;
-  const midrolls = caps.slice(0, -1).map((c) => c.end).filter((t) => t > 60 && total - t > 30);
+  const midrolls = caps.slice(0, -1).map((c) => c.end).filter((t) => t >= 120 && total - t >= 120); // nada nos 2 primeiros nem nos 2 últimos minutos
   return { caps, real, total, issues, midrolls, text: caps.map((c) => `${mmss(c.start)} ${c.titulo}`).join("\n") };
 }
 
