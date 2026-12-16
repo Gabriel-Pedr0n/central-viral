@@ -206,7 +206,7 @@ function sceneRow(env, bible, s, i) {
   prov.value = s.provider || "upload";
   const reuse = h("select", { "aria-label": `Imagem da cena ${i + 1}` },
     h("option", { value: "" }, "Imagem nova"),
-    pr.scenes.slice(0, i).map((x) => h("option", { value: x.idx }, `Reaproveitar cena ${x.idx + 1}`)));
+    pr.scenes.filter((x, j) => j !== i).map((x) => h("option", { value: x.idx }, `Reaproveitar cena ${x.idx + 1}`)));  // qualquer cena (a abertura pode usar uma imagem de depois)
   reuse.value = s.reuse_of != null ? String(s.reuse_of) : "";
   const framing = h("select", { "aria-label": `Enquadramento da cena ${i + 1}` }, Object.entries(FRAMINGS).map(([k, l]) => h("option", { value: k }, l)));
   framing.value = s.framing || "normal";

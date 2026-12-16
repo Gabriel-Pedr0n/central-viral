@@ -6,12 +6,16 @@ import { confirmCost } from "./pages/wallet.js";
 export const AI_ESTIMATE = {
   cacar_tema: 0.04, dobra_nicho: 0.04, formula_gerar: 0.03, producao_roteiro: 0.03, producao_publicacao: 0.02,
   producao_roteiro_doc: 0.03, producao_publicacao_doc: 0.02, documental_fatos: 0.08,
+  checador_fatos: 0.08, reescrever_afirmacao: 0.01, selo_parecer: 0.02,
 };
 const LABEL = {
   cacar_tema: "Caçar Tema", dobra_nicho: "Dobra de Nicho", producao_roteiro: "Roteiro", producao_publicacao: "Pacote de publicação",
   producao_roteiro_doc: "Roteiro documental", producao_publicacao_doc: "Pacote de publicação", documental_fatos: "Extração de fatos",
+  checador_fatos: "Checador de Fatos", reescrever_afirmacao: "Reescrever afirmação", selo_parecer: "Parecer do Selo de Originalidade",
 };
-const guard = (feature) => confirmCost({ label: `IA · ${LABEL[feature] || feature}`, category: "texto", estimateUsd: AI_ESTIMATE[feature] ?? 0.05 });
+// Fase 5A: a estimativa aparece SEMPRE antes destas chamadas (mesmo abaixo do valor de confirmação)
+const ALWAYS_CONFIRM = new Set(["checador_fatos", "reescrever_afirmacao", "selo_parecer"]);
+const guard = (feature) => confirmCost({ label: `IA · ${LABEL[feature] || feature}`, category: "texto", estimateUsd: AI_ESTIMATE[feature] ?? 0.05, always: ALWAYS_CONFIRM.has(feature) });
 
 /**
  * @returns {Promise<{status: "ok"|"recusado", from_cache?: boolean, output?: any, cost_usd: number,

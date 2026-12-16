@@ -6,6 +6,7 @@ import { callAIPayload } from "../ai.js";
 import { approvalGate, MODES, stageVisual as stageVisualNew } from "./production-visual.js";
 import { stageBible } from "./production-bible.js";
 import { jobProgress, publicacaoLonga, stageRoteiroLongo } from "./production-long.js";
+import { loadSeal, stageChecador, stageSelo } from "./production-selo.js";
 import { durationInfo, elevenEnabled, NARRATION_MODES, previewBlock, stageNarracaoPlug } from "./production-narration.js";
 import { buildDescription, creditEditor, DEFAULT_DISCLAIMER, loadDoc, sceneCreditOk, scriptChecks, stagePesquisa } from "./production-doc.js";
 
@@ -169,13 +170,14 @@ async function renderDetail(main, pid) {
   const useEleven = eleven && pr.narration_mode === "elevenlabs";
   const dur = durationInfo(pr, channel);
   const env = {
-    pr, channel, eleven: useEleven, uid: ctx.session.user.id, signed, online, engine, stageCard, searchRow, doc,
+    pr, channel, eleven: useEleven, uid: ctx.session.user.id, signed, online, engine, token, stageCard, searchRow, doc,
     reload: () => reload(pr.id),
   };
   if (doc) {
     env.sceneExtra = (s, approved) => creditEditor(env, s, approved);
     env.sceneOk = sceneCreditOk;
   }
+  env.seal = await loadSeal(pr);  // Selo calculado no banco (código), sem custo
   const sections = [
     doc && stagePesquisa(env, doc),
     pr.format === "long" ? stageRoteiroLongo(env) : stageRoteiro(pr, doc),
@@ -187,7 +189,10 @@ async function renderDetail(main, pid) {
         ? "Modo API ElevenLabs: a narração (créditos) é gerada depois desta aprovação, junto com a montagem."
         : "Trava as cenas. Depois, envie o áudio na etapa Narração (ou gere a voz provisória) e monte."),
       approvalGate(env), undoApproval(pr)),
-    stageNarracaoPlug(env, eleven), await stageMontagem(pr, env), pr.format === "long" ? publicacaoLonga(env) : await stagePublicacao(pr, doc),
+    stageNarracaoPlug(env, eleven), await stageMontagem(pr, env),
+    !pr.documental && (pr.script?.narracao || "") && stageChecador(env),
+    pr.format === "long" ? publicacaoLonga(env) : await stagePublicacao(pr, doc),
+    await stageSelo(env),
   ];
   fill(main,
     h("a", { class: "link-gold small bd-back", href: "#/producao" }, "← Produções"),

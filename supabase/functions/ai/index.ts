@@ -16,6 +16,7 @@ import { DOC_FEATURES, DOC_SCHEMAS, type DocFeature, prepareDoc, SYSTEM_DOC } fr
 import { LAB_FEATURES, LAB_NO_STORE, LAB_SCHEMAS, type LabFeature, prepareLab, SYSTEM_LAB } from "./laboratorio.ts";
 import { prepareVisual, SYSTEM_VISUAL, VISUAL_FEATURES, VISUAL_SCHEMAS, type VisualFeature } from "./visual.ts";
 import { LONGO_FEATURES, LONGO_SCHEMAS, type LongoFeature, prepareLongo, SYSTEM_LONGO } from "./longo.ts";
+import { FATOS_FEATURES, FATOS_SCHEMAS, type FatosFeature, prepareFatos, SYSTEM_FATOS } from "./fatos.ts";
 
 const MODEL = "claude-sonnet-5-5";
 const PROMPT_VERSION = "v1";
@@ -47,7 +48,7 @@ class HttpError extends Error {
 }
 
 // ---------------- parâmetros (whitelist) ----------------
-type Feature = "cacar_tema" | "dobra_nicho" | DesmontarFeature | FormulaFeature | ProducaoFeature | DocFeature | LabFeature | VisualFeature | LongoFeature;
+type Feature = "cacar_tema" | "dobra_nicho" | DesmontarFeature | FormulaFeature | ProducaoFeature | DocFeature | LabFeature | VisualFeature | LongoFeature | FatosFeature;
 interface Params {
   mode: "nicho" | "canal";
   category: string | null;
@@ -367,6 +368,13 @@ Deno.serve(async (req) => {
       inputHash = await sha256(JSON.stringify({ feature, key: prep.key, PROMPT_VERSION, MODEL }));
       sampleSize = 1;
       request = { system: SYSTEM_LONGO, content: prep.content, schema: LONGO_SCHEMAS[feature as LongoFeature] };
+    } else if (typeof body.feature === "string" && FATOS_FEATURES.has(body.feature)) {
+      feature = body.feature as FatosFeature;
+      const prep = await prepareFatos(feature as FatosFeature, body.payload, userDb);
+      params = prep.params;
+      inputHash = await sha256(JSON.stringify({ feature, key: prep.key, PROMPT_VERSION, MODEL }));
+      sampleSize = 1;
+      request = { system: SYSTEM_FATOS, content: prep.content, schema: FATOS_SCHEMAS[feature as FatosFeature] };
     } else {
       const parsed = parseBody(body);
       feature = parsed.feature;

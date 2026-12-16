@@ -182,9 +182,16 @@ export function publicacaoLonga(env) {
     credits.length ? `Imagens e créditos:\n${credits.join("\n")}\n` : "",
     p.longo.hashtags.join(" "),
   ].filter((x) => x !== null).join("\n").replace(/\n{3,}/g, "\n\n") : "";
+  // textos que vão no .zip do pacote (o motor só junta; não reescreve)
+  env.packageTexts = () => (p.longo ? { titulos: p.longo.titulos, descricao: desc, tags: p.longo.tags, comentario_fixado: p.longo.comentario_fixado,
+    categoria: p.longo.categoria_sugerida, capitulos: ch.text, midrolls: ch.midrolls.map(mmss), sintetico: !!p.sintetico_marcar } : {});
+  const seal = env.seal;
+  const blocked = seal && !seal.erro && !seal.aprovado
+    ? h("div", { class: "pd-gate small text-bad" }, h("strong", {}, "Pacote bloqueado pelo Selo: "), seal.resumo || "veja o Selo de Originalidade abaixo.") : null;
   return h("section", { class: "card bd-section pd-stage" },
     h("div", { class: "bd-section-head" }, h("h2", { class: "ai-group-title" }, "Publicação do vídeo longo ", who("ai"), " ", who("code")),
       h("span", { class: "small muted" }, ch.real ? "tempos do áudio" : "tempos estimados (sem áudio)")),
+    blocked,
     h("div", { class: "card-label" }, "Capítulos (vão na descrição) ", who("code")),
     h("pre", { class: "bd-pre" }, ch.text), copyBtn("Copiar capítulos", () => ch.text),
     ch.issues.length ? h("div", { class: "small text-bad" }, ch.issues.join("; ")) : h("div", { class: "small text-ok" }, "✓ dentro das regras do YouTube (00:00, 3+ capítulos, cada um ≥ 10 s)"),

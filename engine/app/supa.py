@@ -64,6 +64,12 @@ class UserSupabase:
             raise SupabaseError(404, "produção não encontrada")
         return rows[0]
 
+    def rpc(self, fn: str, args: dict):
+        """Função Postgres com o JWT do usuário (RLS vale). Só leitura: pode repetir com segurança."""
+        r = self.s.post(f"{self.rest}/rpc/{fn}", json=args, timeout=30)
+        self._check(r)
+        return r.json()
+
     def update_production(self, pid: int, data: dict) -> None:
         r = self.s.patch(f"{self.rest}/productions", params={"id": f"eq.{pid}"}, json=data,
                          headers={"Prefer": "return=minimal"}, timeout=30)

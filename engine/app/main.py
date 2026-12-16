@@ -8,10 +8,12 @@ import time
 from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from . import __version__, breakdown, lab, media, thumbs, narration, production, render, research, tts
+from . import __version__, breakdown, lab, media, pacote, thumbs, narration, production, render, research, tts
 from .config import ALLOWED_ORIGINS
 from .supa import SupabaseError, UserSupabase
 
@@ -358,3 +360,16 @@ def producao_thumbs(pid: int, body: ThumbsIn, authorization: str | None = Header
     """Gera até 3 thumbs em 1280×720 e 1080×1920 a partir das cenas (ou de uploads). Código, sem custo."""
     supa = UserSupabase(_jwt(authorization))
     return _errors(lambda: {"thumbs": thumbs.make_variants(supa, pid, [i.model_dump() for i in body.items])})
+
+
+class PacoteIn(BaseModel):
+    textos: dict = Field(default_factory=dict)
+
+
+@app.post("/producao/{pid}/pacote")
+def producao_pacote(pid: int, body: PacoteIn, authorization: str | None = Header(default=None)):
+    """Pacote "Pronto para postar" (.zip): vídeo final, thumbs, legenda .srt e textos. Só com o Selo aprovado. Código, sem custo."""
+    supa = UserSupabase(_jwt(authorization))
+    path = _errors(lambda: pacote.build_zip(supa, pid, body.textos))
+    return FileResponse(path, media_type="application/zip", filename=path.name,
+                        background=BackgroundTask(shutil.rmtree, path.parent, ignore_errors=True))

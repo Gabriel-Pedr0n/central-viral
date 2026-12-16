@@ -53,3 +53,26 @@ export async function engineRequest(path, { method = "GET", body, raw, token } =
   if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `motor respondeu ${res.status}`);
   return data;
 }
+
+/** Baixa um arquivo gerado pelo motor (ex.: o .zip do pacote) e oferece para salvar. */
+export async function engineDownload(path, filename, { method = "GET", body, token } = {}) {
+  let res;
+  try {
+    res = await fetch(`${CONFIG.engineUrl}${path}`, {
+      method,
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      targetAddressSpace: "loopback",
+    });
+  } catch {
+    throw new Error("motor desconectado: rode engine\\run.ps1 no seu PC");
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(typeof data.detail === "string" ? data.detail : `motor respondeu ${res.status}`);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}

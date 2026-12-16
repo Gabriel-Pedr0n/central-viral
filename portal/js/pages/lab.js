@@ -236,6 +236,11 @@ async function renderChannel(main, canal) {
       Object.keys(comp).length ? h("ul", { class: "ai-list small" }, Object.entries(comp).map(([k, x]) =>
         h("li", {}, `${LABEL(k)} (${x.valor}): ${fmtInt(x.canais_pt)} canais em PT, média ${fmtCompact(x.views_dia_media)} views/dia`, x.top3?.length ? ` · ex.: ${x.top3.join(", ")}` : "")))
         : h("p", { class: "small muted" }, "Canal fora do catálogo: sem cruzamento.")),
+    h("section", { class: "card" }, h("div", { class: "card-label" }, "Risco de monetização por nicho ", who("ai")),
+      p.riscos_monetizacao?.length
+        ? h("ul", { class: "ai-list small" }, [...p.riscos_monetizacao].sort((a, b) => ["baixo", "medio", "alto"].indexOf(a.risco) - ["baixo", "medio", "alto"].indexOf(b.risco))
+          .map((r) => h("li", {}, h("strong", { class: r.risco === "alto" ? "text-bad" : r.risco === "baixo" ? "text-ok" : "" }, `Risco ${r.risco === "medio" ? "médio" : r.risco}`), ` · ${r.nicho} — ${r.motivo}`)))
+        : h("p", { class: "small muted" }, "Plano gerado antes da Fase 5: gere de novo para ver o risco de monetização.")),
     h("section", { class: "card" }, h("div", { class: "card-label" }, "Estilo visual do canal ", who("ai")), valueView(p.estilo_visual)),
     h("section", { class: "card" }, h("div", { class: "card-label" }, `20 ideias `, who("ai")),
       h("ol", { class: "ai-list small" }, (p.ideias || []).map((i) => h("li", {}, h("strong", {}, i.titulo), ` (${i.formato === "shorts" ? "Short" : "longo"}) — ${i.angulo}`)))),

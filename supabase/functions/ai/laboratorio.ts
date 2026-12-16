@@ -46,6 +46,11 @@ const CHANNEL_SCHEMA = obj({
   }),
   estilo_visual: S("técnica, paleta, luz, lente/câmera, textura, personagens como estilo próprio, tipografia e regras negativas"),
   ideias: arr(obj({ titulo: S(), angulo: S(), formato: { type: "string", enum: ["long", "shorts"] } }), "exatamente 20 ideias de vídeo originais em PT-BR"),
+  riscos_monetizacao: arr(obj({
+    nicho: S("o nicho/ângulo sugerido"),
+    risco: { type: "string", enum: ["baixo", "medio", "alto"] },
+    motivo: S("conteúdo reutilizado, Content ID, trechos de filmes/jogos/trailers/músicas de terceiros… ou por que é seguro"),
+  }), "nota de risco de monetização para o nicho principal e para cada variação sugerida; os de material 100% próprio primeiro"),
   calendario: arr(obj({ semana: { type: "integer" }, dia: S("ex.: seg"), ideia: S("título da ideia"), formato: { type: "string", enum: ["long", "shorts"] } }), "4 semanas"),
 });
 
@@ -170,9 +175,9 @@ export async function prepareLab(feature: LabFeature, raw: unknown, db: Supabase
     };
     return {
       params: { channel_id: cid },
-      key: { cid, d: JSON.stringify(dados).length, t: dados.mais_vistos.map((x) => x.titulo).join("|").slice(0, 2000) },
+      key: { v: 2, cid, d: JSON.stringify(dados).length, t: dados.mais_vistos.map((x) => x.titulo).join("|").slice(0, 2000) },
       sample: dados.mais_vistos.length,
-      content: `<dados>\n${JSON.stringify(dados)}\n</dados>\n\nTarefa: analise este canal (posicionamento, público, formatos, frequência, duração, títulos-padrão, thumbnail) e proponha um canal BRASILEIRO ORIGINAL inspirado no formato: 3 nomes, descrição, nicho, ângulo de diferenciação, onde há menos concorrência no Brasil (use concorrencia_no_brasil), estilo visual próprio, 20 ideias e um calendário de 4 semanas.`,
+      content: `<dados>\n${JSON.stringify(dados)}\n</dados>\n\nTarefa: analise este canal (posicionamento, público, formatos, frequência, duração, títulos-padrão, thumbnail) e proponha um canal BRASILEIRO ORIGINAL inspirado no formato: 3 nomes, descrição, nicho, ângulo de diferenciação, onde há menos concorrência no Brasil (use concorrencia_no_brasil), estilo visual próprio, 20 ideias e um calendário de 4 semanas. Dê a cada nicho/ângulo sugerido uma nota de risco de monetização (conteúdo reutilizado e Content ID, com o motivo) e prefira nichos com material 100% próprio, sem trechos de trailers, filmes, jogos ou músicas de terceiros.`,
     };
   }
 
