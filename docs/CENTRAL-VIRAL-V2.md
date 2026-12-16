@@ -15,6 +15,7 @@
 6. **Originalidade é requisito, não opção** (ver seção "Política de originalidade"). Todo recurso de "clonar" produz conteúdo **novo**: nunca reaproveita trechos de vídeo, áudio, imagens, roteiro traduzido literal, thumbnails ou personagens protegidos de terceiros.
 7. **Trabalho longo vira job.** Geração de vídeo, render 3D e montagem rodam como jobs (tabela `jobs`: tipo, status, progresso, custo, erro), com o portal mostrando o progresso e permitindo retomar depois de fechar a página.
 8. Português em toda a interface. Prompts para modelos de imagem e vídeo em inglês, com rótulo em português.
+10. **Foco principal: vídeo longo 16:9** (long form, 8 a 15 min, 1920×1080). Shorts são secundários. Bíblia Visual, prompts e thumbs nascem em 16:9 (1920×1080 e 1280×720); 9:16 é opção extra. Vídeos longos têm 50 a 75 cenas: permitir reaproveitar uma imagem em várias cenas (enquadramento/zoom diferentes), misturar upload manual e banco livre por cena e mostrar quantas imagens únicas faltam, com o trabalho salvo para continuar em outro dia. Entre a Fase 3 e a Fase 4 entra a etapa do vídeo longo (roteiro em capítulos, montagem 1920×1080, capítulos na descrição, ganchos de retenção entre capítulos).
 9. **Foco: YouTube.** Todo o sistema atual e tudo desta especificação fica na área **YouTube**. A área **Redes Sociais** existe só como aba "Em construção" (ver Navegação). Nenhuma ferramenta de Instagram/TikTok é construída agora.
 
 ### Navegação nova (primeira coisa da Fase 0)

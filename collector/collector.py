@@ -36,7 +36,7 @@ load_dotenv(Path(__file__).resolve().parent / ".env")
 YT_BASE = "https://www.googleapis.com/youtube/v3"
 DEFAULT_BUDGET = int(os.getenv("QUOTA_BUDGET", "8000"))
 DEFAULT_MAX_SEARCHES = 5
-DEFAULT_MAX_RECENT = 6     # buscas 'recentes' (canais de até 90 dias) por coleta
+DEFAULT_MAX_RECENT = 4     # buscas 'recentes' (canais de até 90 dias) por coleta
 DEFAULT_MAX_LANG = 4       # buscas nos idiomas novos (1 por idioma) por coleta
 BASE_LANGS = {"en", "es", "pt"}
 MAX_SUBS_NEW = 2_000_000          # descoberta ignora canais já gigantes

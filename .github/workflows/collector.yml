@@ -8,7 +8,7 @@ on:
         default: "5"
       max_recent:
         description: "Buscas 'recentes' (canais de até 90 dias), 100 unidades cada"
-        default: "6"
+        default: "4"
       max_lang:
         description: "Buscas nos idiomas novos de/fr/it/ja (1 por idioma), 100 unidades cada"
         default: "4"
@@ -39,7 +39,7 @@ jobs:
       - run: python collector/collector.py --max-searches "$MAX_SEARCHES" --max-recent "$MAX_RECENT" --max-lang "$MAX_LANG"
         env:
           MAX_SEARCHES: ${{ github.event.inputs.max_searches || '5' }}
-          MAX_RECENT: ${{ github.event.inputs.max_recent || '6' }}
+          MAX_RECENT: ${{ github.event.inputs.max_recent || '4' }}
           MAX_LANG: ${{ github.event.inputs.max_lang || '4' }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
