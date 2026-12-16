@@ -7,6 +7,7 @@ import { approvalGate, MODES, stageVisual as stageVisualNew } from "./production
 import { stageBible } from "./production-bible.js";
 import { jobProgress, publicacaoLonga, stageRoteiroLongo } from "./production-long.js";
 import { loadSeal, stageChecador, stageSelo } from "./production-selo.js";
+import { stageEspecialistas } from "./production-experts.js";
 import { durationInfo, elevenEnabled, NARRATION_MODES, previewBlock, stageNarracaoPlug } from "./production-narration.js";
 import { buildDescription, creditEditor, DEFAULT_DISCLAIMER, loadDoc, sceneCreditOk, scriptChecks, stagePesquisa } from "./production-doc.js";
 
@@ -192,6 +193,7 @@ async function renderDetail(main, pid) {
     stageNarracaoPlug(env, eleven), await stageMontagem(pr, env),
     !pr.documental && (pr.script?.narracao || "") && stageChecador(env),
     pr.format === "long" ? publicacaoLonga(env) : await stagePublicacao(pr, doc),
+    (pr.script?.narracao || "") && await stageEspecialistas(env),
     await stageSelo(env),
   ];
   fill(main,

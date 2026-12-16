@@ -648,3 +648,9 @@ a.vv-title:hover { color: var(--gold); }
 .pd-seal-ok { color: var(--ok); border-color: var(--ok); }
 .pd-seal-bad { color: var(--bad); border-color: var(--bad); }
 .fc-chapter { margin-top: 14px; }
+
+/* Fase 5B.1: Painel de Especialistas */
+.ex-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); margin-top: 12px; }
+.ex-diff { margin: 6px 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 0.85rem; }
+.ex-old { color: var(--bad); text-decoration: line-through; opacity: 0.85; }
+.ex-new { color: var(--ok); }
