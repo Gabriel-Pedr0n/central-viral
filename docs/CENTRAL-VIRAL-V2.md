@@ -49,6 +49,7 @@ Um conjunto de "especialistas" de IA, cada um com instruções próprias, crité
 5. **Especialista em SEO e Descoberta** — palavras-chave, descrição, capítulos, tags, hashtags e idioma; sugere termos com base no Niche Finder.
 6. **Estrategista de Canal e Nicho** — posicionamento, frequência, séries, variação entre vídeos do canal (evitar "cara de modelo"), RPM estimado do nicho, próximos vídeos.
 8. **Checador de Fatos (curiosidades)** — *pendência anotada em 16/12/2026 para a Fase 5*: em vídeos de curiosidade (sem fontes como o Modo Documental), marca no roteiro cada afirmação factual que precisa de fonte (números, datas, nomes técnicos, "estudos mostram"), diz o grau de risco e sugere onde conferir (ex.: Embrapa, órgãos oficiais). O roteiro só vai para o pacote com as afirmações marcadas resolvidas (fonte anexada, reescrita ou removida).
+9. **Risco de monetização no Plano de canal** — *pendência anotada em 16/12/2026 para a Fase 5*: o Plano de canal PT-BR traz, para cada nicho sugerido, uma nota de "risco de monetização" (conteúdo reutilizado e Content ID, com o motivo) e dá preferência a nichos com material 100% próprio (sem trechos de trailers, filmes, jogos ou músicas de terceiros).
 7. **Revisor de Originalidade** — junta os resultados do código (semelhança, frames, origem da narração, créditos) com uma leitura da IA e emite o **Selo de Originalidade**.
 
 Regras do Painel:

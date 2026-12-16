@@ -278,6 +278,22 @@ def _channel_job(supa: UserSupabase, sid: int, channel_id: str) -> None:
         base = shorts if (meta.get("format") == "shorts" or len(shorts) > len(vids)) else vids
         if not base:
             raise LabError("não encontrei vídeos nesse canal")
+        # yt-dlp costuma devolver Shorts sem contagem de views: completa com as views que o coletor já guardou
+        missing = [v["video_id"] for v in base if not v.get("views")]
+        if missing:
+            known = {}
+            for i in range(0, len(missing), 50):
+                rows = _select(supa, "videos", select="id,view_count", id=f"in.({','.join(missing[i:i + 50])})")
+                known.update({r["id"]: r["view_count"] for r in rows})
+            for v in base:
+                if not v.get("views") and known.get(v["video_id"]):
+                    v["views"], v["views_source"] = known[v["video_id"]], "banco"
+            if not any(v.get("views") for v in base):
+                # nenhum dos listados está no banco: usa os mais vistos do canal que o coletor conhece
+                rows = _select(supa, "videos", select="id,title,view_count,duration_s", channel_id=f"eq.{channel_id}",
+                               order="view_count.desc.nullslast", limit="15")
+                base = [{"video_id": r["id"], "title": r["title"] or "", "views": r["view_count"], "duration_s": r["duration_s"],
+                         "views_source": "banco"} for r in rows] + base
         recent = base[:15]
         top = sorted(base, key=lambda v: v["views"] or 0, reverse=True)[:15]
         resumos = []
@@ -311,7 +327,7 @@ def _channel_job(supa: UserSupabase, sid: int, channel_id: str) -> None:
         _update(supa, "dna_sheets", sid, {
             "status": "pronto", "step": None, "sheet": plan, "title": (meta.get("title") or channel_id)[:500],
             "channel_title": (meta.get("title") or "")[:300], "cost_usd": round(cost, 6),
-            "metrics": {"videos_lidos": len(base), "fichas_resumidas": len([r for r in resumos if "ficha" in r]), "concorrencia_pt": comp},
+            "metrics": {"videos_lidos": len(base), "top3": [{"titulo": v["title"], "views": v["views"]} for v in top[:3]], "fichas_resumidas": len([r for r in resumos if "ficha" in r]), "concorrencia_pt": comp},
         })
         ev = plan.get("estilo_visual") or ""
         style = (ev if isinstance(ev, str) else "; ".join(f"{k}: {v}" for k, v in ev.items() if v))[:4000]
