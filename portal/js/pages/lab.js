@@ -41,11 +41,13 @@ function sectionCard(row, key, title) {
   const m = h("span", { class: "small" });
   edit.addEventListener("click", () => {
     const ta = h("textarea", { class: "si-note", rows: 10 });
-    ta.value = JSON.stringify(row.sheet?.[key] ?? null, null, 2);
+    const cur = row.sheet?.[key];
+    ta.value = typeof cur === "string" ? cur : JSON.stringify(cur ?? null, null, 2);
     const save = h("button", { class: "btn-gold bd-copy", type: "button" }, "Salvar seção");
     save.addEventListener("click", async () => {
       let v;
-      try { v = JSON.parse(ta.value); } catch { m.className = "small text-bad"; m.textContent = "JSON inválido"; return; }
+      if (typeof row.sheet?.[key] === "string") v = ta.value.trim();
+      else { try { v = JSON.parse(ta.value); } catch { m.className = "small text-bad"; m.textContent = "JSON inválido"; return; } }
       const sheet = { ...row.sheet, [key]: v };
       const { data, error } = await supabase.from("dna_sheets").update({ sheet }).eq("id", row.id).select("id");
       if (error || !data?.length) { m.className = "small text-bad"; m.textContent = error?.message || "não gravou"; return; }
@@ -172,8 +174,8 @@ function ideasList(row) {
           note: `${i.premissa}\nGancho: ${i.gancho}\nAdaptação BR: ${i.adaptacao_brasil}\nDiferença da referência: ${i.diferenca_da_referencia}`.slice(0, 5000),
         }).select("id").single();
         if (e2) throw e2;
-        const est = row.sheet?.estetica || {};
-        const style = [est.estilo_visual, (est.paleta || []).join(", "), est.contraste, est.granulacao_textura].filter(Boolean).join("; ").slice(0, 3000);
+        const est = row.sheet?.estetica;
+        const style = (typeof est === "string" ? est : [est?.estilo_visual, (est?.paleta || []).join(", "), est?.contraste].filter(Boolean).join("; ")).slice(0, 3000);
         const { data: pr, error: e3 } = await supabase.from("productions").insert({
           user_id: session.user.id, idea_id: idea.id, formula_id: fm.id, title: i.titulo.slice(0, 300), dna_sheet_id: row.id,
           style_block: style || null, visual_mode: "imagens",

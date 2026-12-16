@@ -313,8 +313,8 @@ def _channel_job(supa: UserSupabase, sid: int, channel_id: str) -> None:
             "channel_title": (meta.get("title") or "")[:300], "cost_usd": round(cost, 6),
             "metrics": {"videos_lidos": len(base), "fichas_resumidas": len([r for r in resumos if "ficha" in r]), "concorrencia_pt": comp},
         })
-        ev = plan.get("estilo_visual") or {}
-        style = "; ".join(f"{k}: {', '.join(v) if isinstance(v, list) else v}" for k, v in ev.items() if v)[:4000]
+        ev = plan.get("estilo_visual") or ""
+        style = (ev if isinstance(ev, str) else "; ".join(f"{k}: {v}" for k, v in ev.items() if v))[:4000]
         _insert(supa, "my_channels", {
             "name": (plan["proposta_ptbr"]["nomes"] or ["Canal planejado"])[0][:120], "status": "planejado",
             "inspiration_channel_id": channel_id, "plan": plan, "visual_style": style, "dna_sheet_id": sid,

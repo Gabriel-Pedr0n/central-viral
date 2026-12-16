@@ -19,38 +19,32 @@ const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const CHANNEL_ID = /^UC[A-Za-z0-9_-]{22}$/;
 const B64 = /^[A-Za-z0-9+/=]+$/;
 
+// Cada seção é um texto (o formato com dezenas de subcampos estoura o limite de "gramática" da saída estruturada).
 const DNA_SCHEMA = obj({
-  ideia_angulo: obj({ tema: S(), promessa: S(), por_que_viraliza: S(), emocao_principal: S() }),
-  estrutura: obj({
-    gancho_0_5s: S("o que acontece de 0 a 5 s (descreva, sem copiar a fala inteira)"),
-    blocos: arr(obj({ inicio: S("mm:ss"), fim: S("mm:ss"), funcao: S("desenvolvimento, virada, pagamento, CTA…"), descricao: S() })),
-    viradas: arr(S()), pagamento: S(), cta: S(),
-  }),
-  ritmo: obj({ duracao_media_cena: S("use o número medido"), cortes_por_minuto: S("use o número medido"), palavras_por_minuto: S("use o número medido"), comentario: S() }),
-  roteiro: obj({ estilo_narracao: S(), pessoa: S("1ª, 2ª ou 3ª pessoa"), frases_padrao: arr(S(), "padrões de frase (estrutura), não citações longas"), loops_abertos: arr(S()) }),
-  estetica: obj({ estilo_visual: S("3D, 2D, foto, stock, colagem…"), paleta: arr(S(), "cores com hex aproximado"), contraste: S(), granulacao_textura: S() }),
-  modelos_3d_objetos: obj({ construcao: S("low poly, estilizado, realista… ou 'não se aplica'"), materiais: S(), iluminacao: S(), escala: S(), camera: S() }),
-  personagens: obj({ descricao: S("design (proporção, cores, roupa, expressões) descrito como ESTILO, sem copiar personagem protegido; 'sem personagens' se for o caso"), recorrentes: arr(S()) }),
-  ambiente_atmosfera: obj({ cenarios: arr(S()), hora_do_dia: S(), clima: S(), nevoa_profundidade: S() }),
-  tipografia: obj({ fonte: S("tipo de fonte (ex.: sem serifa grossa)"), peso_cor_contorno: S(), animacao_texto: S(), posicao_legendas: S() }),
-  efeitos_visuais: obj({ transicoes: arr(S()), movimentos: arr(S(), "zoom, shake, pan…"), particulas_overlays: arr(S()) }),
-  audio: obj({ trilha: S("tipo/clima da trilha, SEM identificar faixa protegida"), efeitos_sonoros: arr(obj({ quando: S(), tipo: S() })), voz_x_musica: S() }),
-  thumbnail: obj({ composicao: S(), texto: S(), cores: S(), expressao: S(), elementos: S() }),
-  titulo: obj({ formula: S("molde com lacunas"), palavras_gatilho: arr(S()) }),
-  como_nao_copiar: arr(S(), "o que NÃO reproduzir (marcas, personagens, trechos, músicas) para a versão PT-BR ficar original"),
+  ideia_angulo: S("tema, promessa, por que viraliza, emoção principal"),
+  estrutura: S("gancho 0–5 s, blocos com tempos (mm:ss), viradas, pagamento e CTA"),
+  ritmo: S("duração média de cena, cortes por minuto e palavras por minuto (use os números medidos) e o que isso significa"),
+  roteiro: S("estilo de narração, pessoa (1ª/2ª/3ª), padrões de frase (estrutura, sem citações longas), loops abertos"),
+  estetica: S("estilo visual (3D, 2D, foto, stock, colagem), paleta com hex aproximado, contraste, granulação"),
+  modelos_3d_objetos: S("como objetos são construídos (low poly, estilizado, realista), materiais, iluminação, escala, câmera; ou 'não se aplica'"),
+  personagens: S("design como ESTILO (proporção, cores, roupa, expressões), sem copiar personagem protegido; ou 'sem personagens'"),
+  ambiente_atmosfera: S("cenários, hora do dia, clima, névoa, profundidade"),
+  tipografia: S("tipo de fonte, peso, cor, contorno, animação de texto, posição das legendas"),
+  efeitos_visuais: S("transições, zoom, shake, partículas, overlays, glitch"),
+  audio: S("tipo de trilha (sem identificar faixa protegida), efeitos sonoros e quando entram, volume voz × música"),
+  thumbnail: S("composição, texto, cores, expressão, elementos"),
+  titulo: S("fórmula do título (molde com lacunas) e palavras de gatilho"),
+  como_nao_copiar: S("o que NÃO reproduzir (marcas, personagens, trechos, músicas) para a versão PT-BR ficar original"),
 });
 
 const CHANNEL_SCHEMA = obj({
-  analise: obj({
-    posicionamento: S(), publico: S(), formatos_recorrentes: arr(S()), frequencia: S(), duracao: S(),
-    titulos_padrao: arr(S(), "moldes com lacunas"), estilo_thumbnail: S(),
-  }),
+  analise: S("posicionamento, público, formatos recorrentes, frequência, duração, títulos-padrão (moldes) e estilo de thumbnail"),
   proposta_ptbr: obj({
     nomes: arr(S(), "exatamente 3 nomes originais, sem usar o nome nem a marca da referência"),
     descricao_canal: S(), nicho: S(), angulo_diferenciacao: S(),
     onde_ha_menos_concorrencia: S("use os números de concorrência no Brasil fornecidos em <dados>"),
   }),
-  estilo_visual: obj({ tecnica: S(), paleta: arr(S()), luz: S(), lente_camera: S(), textura: S(), personagens: S("descritos como estilo próprio"), tipografia: S(), regras_negativas: arr(S()) }),
+  estilo_visual: S("técnica, paleta, luz, lente/câmera, textura, personagens como estilo próprio, tipografia e regras negativas"),
   ideias: arr(obj({ titulo: S(), angulo: S(), formato: { type: "string", enum: ["long", "shorts"] } }), "exatamente 20 ideias de vídeo originais em PT-BR"),
   calendario: arr(obj({ semana: { type: "integer" }, dia: S("ex.: seg"), ideia: S("título da ideia"), formato: { type: "string", enum: ["long", "shorts"] } }), "4 semanas"),
 });
