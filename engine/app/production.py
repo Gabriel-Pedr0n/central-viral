@@ -49,6 +49,75 @@ def narrate(supa: UserSupabase, pid: int, voice_id: str) -> dict:
         raise
 
 
+# ---------- jobs (regra 7: trabalho longo vira job com progresso) ----------
+def job_start(supa: UserSupabase, kind: str, pid: int, params: dict | None = None) -> int | None:
+    try:
+        r = supa.s.post(f"{supa.rest}/jobs", json={"kind": kind, "status": "rodando", "production_id": pid, "params": params or {}},
+                        headers={"Prefer": "return=representation"}, timeout=30)
+        supa._check(r)
+        return r.json()[0]["id"]
+    except Exception:  # noqa: BLE001  (o job é só acompanhamento; não derruba a montagem)
+        return None
+
+
+def job_update(supa: UserSupabase, jid: int | None, **data) -> None:
+    if not jid:
+        return
+    try:
+        if data.get("status") in ("pronto", "erro"):
+            from datetime import datetime, timezone
+            data["finished_at"] = datetime.now(timezone.utc).isoformat()
+        supa.s.patch(f"{supa.rest}/jobs", params={"id": f"eq.{jid}"}, json=data, headers={"Prefer": "return=minimal"}, timeout=30)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def progress_cb(supa: UserSupabase, jid: int | None, start: float = 5, end: float = 85):
+    last = {"t": 0.0}
+
+    def cb(i: int, n: int) -> None:
+        import time
+        if time.time() - last["t"] < 4 and i + 1 < n:
+            return
+        last["t"] = time.time()
+        job_update(supa, jid, progress=round(start + (end - start) * i / max(n, 1), 1), result={"etapa": f"cena {i + 1} de {n}"})
+    return cb
+
+
+def chapter_cards(scenes: list[dict], times) -> list[tuple[float, str]]:
+    """Cartela do capítulo (~2 s) sobre a primeira cena de cada capítulo."""
+    cards, prev = [], None
+    for s, (st, _en) in zip(scenes, times):
+        cap = s.get("capitulo")
+        if cap and cap != prev:
+            cards.append((float(st), cap))
+        prev = cap
+    return cards
+
+
+def scene_files(supa: UserSupabase, scenes: list[dict], tmp: Path, allow_placeholders: bool) -> tuple[list[dict], int]:
+    """Baixa a mídia de cada cena (uma vez por arquivo, para reaproveitamentos); sem mídia → cartela "imagem pendente"."""
+    cache: dict[str, Path] = {}
+    items, pend = [], 0
+    for i, s in enumerate(scenes):
+        try:
+            m = scene_media(scenes, i)
+        except ValueError:
+            if not allow_placeholders:
+                raise
+            f = render.placeholder(tmp / f"pend_{i:03d}.png", i, s.get("rotulo_pt") or s.get("visual_pt") or s.get("frase") or "")
+            items.append({"file": f, "kind": "image", "framing": "normal", "fit": "hold", "keep_audio": False})
+            pend += 1
+            continue
+        if m["path"] not in cache:
+            f = tmp / f"src_{i:03d}{Path(m['path']).suffix}"
+            f.write_bytes(supa.download(m["path"]))
+            cache[m["path"]] = f
+        items.append({"file": cache[m["path"]], "kind": m["kind"], "frase": s.get("frase"), "framing": s.get("framing") or "normal",
+                      "fit": s.get("fit") or "hold", "keep_audio": bool(s.get("keep_audio"))})
+    return items, pend
+
+
 # ---------- mídia das cenas ----------
 def scene_media(scenes: list[dict], i: int) -> dict:
     """Mídia da cena; se a cena reaproveita a imagem de outra (reuse_of), usa a mídia daquela."""
@@ -120,32 +189,29 @@ def list_music() -> list[str]:
 
 
 # ---------- montagem ----------
-def start_render(supa: UserSupabase, pid: int, music: dict | None, volume_db: float) -> None:
+def start_render(supa: UserSupabase, pid: int, music: dict | None, volume_db: float, allow_placeholders: bool = False) -> None:
     pr = supa.get_production(pid)
     st = pr["stage_status"]
     if st.get("narracao") not in ("pronto", "revisar") or not (pr.get("narration") or {}).get("path"):
         raise ValueError("envie o áudio da narração antes de montar (sem áudio, use a Prévia muda)")
-    if st.get("visual") != "pronto":
-        raise ValueError("o visual precisa estar pronto")
+    if st.get("visual") != "pronto" and not allow_placeholders:
+        raise ValueError("o visual precisa estar pronto (ou monte com cartelas nas cenas sem imagem, só para teste)")
     if music and music.get("source") == "pasta" and music.get("name") not in list_music():
         raise ValueError("música não encontrada em engine/musicas")
     supa.set_stage(pid, "montagem", "gerando")
-    EXECUTOR.submit(_render_job, supa, pid, music, volume_db)
+    EXECUTOR.submit(_render_job, supa, pid, music, volume_db, allow_placeholders)
 
 
-def _render_job(supa: UserSupabase, pid: int, music: dict | None, volume_db: float) -> None:
+def _render_job(supa: UserSupabase, pid: int, music: dict | None, volume_db: float, allow_placeholders: bool = False) -> None:
     tmp = Path(tempfile.mkdtemp(dir=WORKSPACE))
+    jid = job_start(supa, "montagem", pid, {"placeholders": allow_placeholders})
     try:
         pr = supa.get_production(pid)
+        render.use_format(pr.get("format"))
         nar = pr["narration"]
         (tmp / "narracao.mp3").write_bytes(supa.download(nar["path"]))
-        scenes = []
-        for i, s in enumerate(pr["scenes"]):
-            m = scene_media(pr["scenes"], i)
-            f = tmp / f"src_{i:02d}{Path(m['path']).suffix}"
-            f.write_bytes(supa.download(m["path"]))
-            scenes.append({"file": f, "kind": m["kind"], "frase": s.get("frase"), "framing": s.get("framing") or "normal",
-                           "fit": s.get("fit") or "hold", "keep_audio": bool(s.get("keep_audio"))})
+        job_update(supa, jid, progress=2, result={"etapa": "baixando as imagens"})
+        scenes, pend = scene_files(supa, pr["scenes"], tmp, allow_placeholders)
         mfile = None
         if music and music.get("source") == "pasta":
             mfile = tmp / ("musica" + Path(music["name"]).suffix)
@@ -157,15 +223,21 @@ def _render_job(supa: UserSupabase, pid: int, music: dict | None, volume_db: flo
         times = (pr.get("alignment") or {}).get("scene_times") if nar.get("source") != "elevenlabs" else None
         if times and len(times) != len(scenes):
             times = None
-        info = render.assemble(tmp, scenes, tmp / "narracao.mp3", nar["words"], nar["duration_s"], mfile, volume_db, out, times)
+        times = times or render.scene_times(scenes, nar["words"], nar["duration_s"])
+        info = render.assemble(tmp, scenes, tmp / "narracao.mp3", nar["words"], nar["duration_s"], mfile, volume_db, out, times,
+                               cards=chapter_cards(pr["scenes"], times), progress=progress_cb(supa, jid))
+        job_update(supa, jid, progress=92, result={"etapa": "enviando o vídeo"})
         path = f"{_base(supa, pid)}/final.mp4"
         supa.upload(path, out.read_bytes(), "video/mp4")
+        info["placeholders"] = pend
+        job_update(supa, jid, status="pronto", progress=100, result={"path": path, "duracao_s": info["duration_s"], "cartelas": pend})
         supa.set_stage(pid, "montagem", "pronto", extra={
             "render": {"path": path, **info},
             "music": music and {**music, "volume_db": volume_db},
             "publish": {**(pr.get("publish") or {}), "provisional_voice": bool(nar.get("provisional"))},
         })
     except Exception as e:  # noqa: BLE001
+        job_update(supa, jid, status="erro", error=(str(e) or e.__class__.__name__)[:500])
         try:
             supa.set_stage(pid, "montagem", "erro", str(e) or e.__class__.__name__)
         except Exception:  # noqa: BLE001

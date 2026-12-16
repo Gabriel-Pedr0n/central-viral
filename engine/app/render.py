@@ -6,6 +6,41 @@ import subprocess
 from pathlib import Path
 
 W, H, FPS = 1080, 1920, 30
+LONG = False
+
+
+def use_format(fmt):
+    """Vídeo longo (foco principal) = 1920x1080; Short = 1080x1920. O executor do motor roda um job por vez."""
+    global W, H, LONG
+    LONG = fmt == "long"
+    W, H = (1920, 1080) if LONG else (1080, 1920)
+
+
+def placeholder(path, idx, label):
+    """Cartela "imagem pendente" para cenas ainda sem imagem (prévia e testes do vídeo longo)."""
+    from PIL import Image, ImageDraw, ImageFont
+    img = Image.new("RGB", (W, H), (22, 22, 26))
+    d = ImageDraw.Draw(img)
+    try:
+        f1 = ImageFont.truetype("C:/Windows/Fonts/arialbd.ttf", int(H * 0.07))
+        f2 = ImageFont.truetype("C:/Windows/Fonts/arial.ttf", int(H * 0.035))
+    except OSError:
+        f1 = f2 = ImageFont.load_default()
+    d.rectangle([int(W * 0.04), int(H * 0.06), int(W * 0.96), int(H * 0.94)], outline=(201, 165, 76), width=4)
+    d.text((W // 2, int(H * 0.38)), f"IMAGEM PENDENTE · CENA {idx + 1}", font=f1, fill=(201, 165, 76), anchor="mm")
+    words, lines, cur = (label or "").split(), [], ""
+    for w in words:
+        if len(cur) + len(w) > (60 if LONG else 32):
+            lines.append(cur)
+            cur = w
+        else:
+            cur = f"{cur} {w}".strip()
+    if cur:
+        lines.append(cur)
+    for k, line in enumerate(lines[:4]):
+        d.text((W // 2, int(H * 0.52) + k * int(H * 0.05)), line, font=f2, fill=(210, 210, 210), anchor="mm")
+    img.save(path, "PNG")
+    return path
 FADE = 0.15
 
 
@@ -105,7 +140,8 @@ def _ass_time(t: float) -> str:
     return f"{h}:{m:02d}:{t % 60:05.2f}"
 
 
-def write_ass(words: list[dict], path: Path, per_group: int = 3, badge: str | None = None, total: float = 0) -> None:
+def write_ass(words: list[dict], path: Path, per_group: int = 3, badge: str | None = None, total: float = 0,
+              cards=None) -> None:
     """Legenda grande no terço inferior, 2–3 palavras por vez; a palavra falada fica dourada."""
     head = f"""[Script Info]
 ScriptType: v4.00+
@@ -115,7 +151,8 @@ WrapStyle: 2
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Main,Arial,86,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,2,60,60,520,1
+{"Style: Main,Arial,62,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,5,2,2,120,120,70,1" if LONG else "Style: Main,Arial,86,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,2,60,60,520,1"}
+Style: Cap,Georgia,{70 if LONG else 78},&H00DDEBF2,&H00DDEBF2,&H00000000,&H96000000,-1,0,0,0,100,100,1,0,3,14,0,8,80,80,{150 if LONG else 260},1
 Style: Badge,Arial,46,&H004CA5C9,&H004CA5C9,&H00000000,&H96000000,-1,0,0,0,100,100,2,0,3,10,0,7,50,50,70,1
 
 [Events]
@@ -134,14 +171,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             txt = " ".join((gold if j == i else white) + x["w"].upper().replace("{", "").replace("}", "")
                            for j, x in enumerate(grp))
             lines.append(f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},Main,,0,0,0,,{txt}")
+    for st, title in cards or []:
+        t = title.upper().replace("{", "").replace("}", "")
+        fade = "{" + "\\" + "fad(250,300)}"
+        lines.append(f"Dialogue: 2,{_ass_time(st + 0.15)},{_ass_time(st + 2.3)},Cap,,0,0,0,,{fade}{t}")
     if badge:
         lines.insert(0, f"Dialogue: 1,{_ass_time(0)},{_ass_time(max(total, 1))},Badge,,0,0,0,,{badge}")
     path.write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
 
 
-def _segments(workdir: Path, scenes: list[dict], times) -> None:
+def _segments(workdir: Path, scenes: list[dict], times, progress=None) -> None:
     seg_list = []
     for i, (sc, (st, en)) in enumerate(zip(scenes, times)):
+        if progress:
+            progress(i, len(scenes))
         seg = workdir / f"seg_{i:03d}.mp4"
         _segment(sc["file"], sc["kind"], en - st, seg, workdir, sc.get("fit", "hold"), sc.get("keep_audio", False),
                  sc.get("framing", "normal"))
@@ -149,10 +192,11 @@ def _segments(workdir: Path, scenes: list[dict], times) -> None:
     (workdir / "lista.txt").write_text("\n".join(seg_list) + "\n", encoding="utf-8")
 
 
-def assemble_silent(workdir: Path, scenes: list[dict], times, words: list[dict], duration: float, out: Path) -> dict:
+def assemble_silent(workdir: Path, scenes: list[dict], times, words: list[dict], duration: float, out: Path,
+                    cards=None, progress=None) -> dict:
     """Prévia muda: cenas na duração estimada, legenda com tempos estimados, selo PRÉVIA, só o som dos clipes."""
-    _segments(workdir, scenes, times)
-    write_ass(words, workdir / "legenda.ass", badge="PRÉVIA MUDA · SEM VOZ", total=duration)
+    _segments(workdir, scenes, times, progress)
+    write_ass(words, workdir / "legenda.ass", badge="PRÉVIA MUDA · SEM VOZ", total=duration, cards=cards)
     _ff(["-f", "concat", "-safe", "0", "-i", "lista.txt", "-filter_complex",
          f"[0:v]subtitles=legenda.ass[v];[0:a]volume=0.35[a]", "-map", "[v]", "-map", "[a]",
          "-t", f"{duration:.3f}", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-pix_fmt", "yuv420p",
@@ -162,17 +206,11 @@ def assemble_silent(workdir: Path, scenes: list[dict], times, words: list[dict],
 
 
 def assemble(workdir: Path, scenes: list[dict], narration: Path, words: list[dict], duration: float,
-             music: Path | None, music_db: float, out: Path, times=None) -> dict:
+             music: Path | None, music_db: float, out: Path, times=None, cards=None, progress=None) -> dict:
     """scenes: [{file: Path (dentro de workdir), kind}] na ordem. times: [[s,e]] do alinhamento (senão, proporcional)."""
     times = times or scene_times(scenes, words, duration)
-    seg_list = []
-    for i, (sc, (st, en)) in enumerate(zip(scenes, times)):
-        seg = workdir / f"seg_{i:03d}.mp4"
-        _segment(sc["file"], sc["kind"], en - st, seg, workdir, sc.get("fit", "hold"), sc.get("keep_audio", False),
-                 sc.get("framing", "normal"))
-        seg_list.append(f"file '{seg.name}'")
-    (workdir / "lista.txt").write_text("\n".join(seg_list) + "\n", encoding="utf-8")
-    write_ass(words, workdir / "legenda.ass")
+    _segments(workdir, scenes, times, progress)
+    write_ass(words, workdir / "legenda.ass", cards=cards)
 
     # [0:a] = áudio dos trechos (silêncio, ou o som dos clipes com "manter áudio"), mixado baixo sob a narração
     args = ["-f", "concat", "-safe", "0", "-i", "lista.txt", "-i", narration.name]

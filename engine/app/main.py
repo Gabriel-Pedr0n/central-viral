@@ -153,12 +153,13 @@ def musicas():
 class MontarIn(BaseModel):
     music: dict | None = None
     volume_db: float = Field(default=-18, ge=-40, le=0)
+    allow_placeholders: bool = False  # teste: cartela "imagem pendente" nas cenas sem imagem
 
 
 @app.post("/producao/{pid}/montar")
 def montar(pid: int, body: MontarIn, authorization: str | None = Header(default=None)):
     supa = UserSupabase(_jwt(authorization))
-    _errors(lambda: production.start_render(supa, pid, body.music, body.volume_db))
+    _errors(lambda: production.start_render(supa, pid, body.music, body.volume_db, body.allow_placeholders))
     return {"ok": True}
 
 

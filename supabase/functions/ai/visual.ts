@@ -45,7 +45,7 @@ export const VISUAL_SCHEMAS: Record<VisualFeature, Record<string, unknown>> = {
   }),
   thumbs_conceitos: obj({
     conceitos: arr(obj({
-      texto: S("até 4 palavras em PT-BR, caixa alta, para o motor escrever por cima"),
+      texto: S("NO MÁXIMO 4 palavras em PT-BR, caixa alta, para o motor escrever por cima"),
       conceito_pt: S("a ideia da capa em uma frase"),
       prompt_fundo_en: S("prompt em inglês do fundo da capa, SEM texto na imagem, com espaço livre para o texto"),
       cena_sugerida: { type: "integer", description: "índice da cena que serve de fundo, ou -1" },
@@ -145,7 +145,7 @@ Tarefa: faça o esboço de um vídeo longo de ~${minutos} min (16:9) em 5 a 7 ca
   const sc = (pr.script ?? {}) as { gancho_escolhido?: string; narracao?: string };
   return {
     params: { production_id: pr.id },
-    key: { pid: pr.id, b: b.updated_at, t: pr.title, g: sc.gancho_escolhido ?? "" },
-    content: `<dados>\n${JSON.stringify({ titulo: pr.title, gancho: sc.gancho_escolhido, biblia: b, cenas: scenes })}\n</dados>\n\nTarefa: proponha 3 conceitos de thumbnail diferentes (curiosidade, contraste forte, legível no celular), cada um com até 4 palavras de texto em caixa alta (o motor escreve por cima), o prompt do fundo SEM texto (16:9, com área livre para o texto; o motor também gera a versão 9:16) e a cena sugerida como fundo.`,
+    key: { pid: pr.id, b: b.updated_at, t: pr.title, g: sc.gancho_escolhido ?? "", v: 2 },
+    content: `<dados>\n${JSON.stringify({ titulo: pr.title, gancho: sc.gancho_escolhido, biblia: b, cenas: scenes })}\n</dados>\n\nTarefa: proponha 3 conceitos de thumbnail diferentes (curiosidade, contraste forte, legível no celular). REGRA: o texto de cada thumb tem NO MÁXIMO 4 palavras, em caixa alta (o motor escreve por cima). Dê também o prompt do fundo SEM texto (16:9, com área livre para o texto; o motor também gera a versão 9:16) e a cena sugerida como fundo.`,
   };
 }

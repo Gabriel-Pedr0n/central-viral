@@ -92,6 +92,8 @@ def make_variants(supa: UserSupabase, pid: int, items: list[dict]) -> list[dict]
     uid = supa.user_id()
     out = []
     for i, it in enumerate(items[:3]):
+        if len((it.get("texto") or "").split()) > 4:
+            raise ThumbError(f"thumb {i + 1}: o texto tem mais de 4 palavras (\"{it.get('texto')}\")")
         path = it.get("path")
         if not path:
             idx = int(it.get("scene_idx", -1))

@@ -319,31 +319,35 @@ def preview(supa: UserSupabase, pid: int) -> dict:
     scenes = pr.get("scenes") or []
     if not text or not scenes:
         raise ValueError("a produção precisa de roteiro e cenas")
-    missing = [i + 1 for i, s in enumerate(scenes) if not (s.get("media") or {}).get("path") and s.get("reuse_of") is None]
-    if missing:
-        raise ValueError(f"cenas sem imagem/clipe: {missing}")
+    from . import production as prod
+    render.use_format(pr.get("format"))
+    allow = pr.get("format") == "long"  # vídeo longo em andamento: cartela "imagem pendente" nas cenas sem imagem
+    if not allow:
+        missing = [i + 1 for i, s in enumerate(scenes) if not (s.get("media") or {}).get("path") and s.get("reuse_of") is None]
+        if missing:
+            raise ValueError(f"cenas sem imagem/clipe: {missing}")
     ch = _channel(supa, pr.get("channel_id"))
     wpm = float(ch.get("wpm") or 140)
     words, dur = estimate_words(text, wpm)
     counts = _scene_word_counts(pr, len(words))
     times = scene_times_from_words(counts, words, dur)
     tmp = new_tmp()
+    jid = prod.job_start(supa, "previa_muda", pid)
     try:
-        items = []
-        from .production import scene_media
-        for i, s in enumerate(scenes):
-            m = scene_media(scenes, i)
-            f = tmp / f"src_{i:02d}{Path(m['path']).suffix}"
-            f.write_bytes(supa.download(m["path"]))
-            items.append({"file": f, "kind": m["kind"], "fit": s.get("fit") or "hold", "keep_audio": bool(s.get("keep_audio")),
-                          "framing": s.get("framing") or "normal"})
+        items, pend = prod.scene_files(supa, scenes, tmp, allow)
         out = tmp / "previa.mp4"
-        info = render.assemble_silent(tmp, items, times, words, dur, out)
+        info = render.assemble_silent(tmp, items, times, words, dur, out, cards=prod.chapter_cards(scenes, times),
+                                      progress=prod.progress_cb(supa, jid))
+        info["placeholders"] = pend
         path = f"{_base(supa, pid)}/previa_muda.mp4"
         supa.upload(path, out.read_bytes(), "video/mp4")
         from datetime import datetime, timezone
         prev = {"status": "pronto", "path": path, **info, "wpm": wpm, "created_at": datetime.now(timezone.utc).isoformat()}
         supa.update_production(pid, {"preview": prev})
+        prod.job_update(supa, jid, status="pronto", progress=100, result={"path": path, "cartelas": pend})
         return prev
+    except Exception as e:
+        prod.job_update(supa, jid, status="erro", error=str(e)[:500])
+        raise
     finally:
         cleanup(tmp)

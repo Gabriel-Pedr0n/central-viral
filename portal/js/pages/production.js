@@ -5,6 +5,7 @@ import { engineRequest, onEngineChange } from "../engine.js";
 import { callAIPayload } from "../ai.js";
 import { approvalGate, MODES, stageVisual as stageVisualNew } from "./production-visual.js";
 import { stageBible } from "./production-bible.js";
+import { jobProgress, publicacaoLonga, stageRoteiroLongo } from "./production-long.js";
 import { durationInfo, elevenEnabled, NARRATION_MODES, previewBlock, stageNarracaoPlug } from "./production-narration.js";
 import { buildDescription, creditEditor, DEFAULT_DISCLAIMER, loadDoc, sceneCreditOk, scriptChecks, stagePesquisa } from "./production-doc.js";
 
@@ -177,7 +178,7 @@ async function renderDetail(main, pid) {
   }
   const sections = [
     doc && stagePesquisa(env, doc),
-    stageRoteiro(pr, doc),
+    pr.format === "long" ? stageRoteiroLongo(env) : stageRoteiro(pr, doc),
     ...(await stageBible(env)),
     stageVisualNew(env),
     pr.stage_status.roteiro === "pronto" && h("section", { class: "card bd-section pd-stage" },
@@ -186,7 +187,7 @@ async function renderDetail(main, pid) {
         ? "Modo API ElevenLabs: a narração (créditos) é gerada depois desta aprovação, junto com a montagem."
         : "Trava as cenas. Depois, envie o áudio na etapa Narração (ou gere a voz provisória) e monte."),
       approvalGate(env), undoApproval(pr)),
-    stageNarracaoPlug(env, eleven), await stageMontagem(pr, env), await stagePublicacao(pr, doc),
+    stageNarracaoPlug(env, eleven), await stageMontagem(pr, env), pr.format === "long" ? publicacaoLonga(env) : await stagePublicacao(pr, doc),
   ];
   fill(main,
     h("a", { class: "link-gold small bd-back", href: "#/producao" }, "← Produções"),
@@ -366,7 +367,10 @@ function searchRow(pr, s) {
 // ---------- 4. Montagem ----------
 async function stageMontagem(pr, env) {
   const m = msgBox();
-  const ready = pr.stage_status.narracao === "pronto" && !!pr.narration?.path && !!pr.visual_approved_at;
+  const longo = pr.format === "long";
+  const pend = h("input", { type: "checkbox" });
+  const narrOk = pr.stage_status.narracao === "pronto" && !!pr.narration?.path;
+  const ready = narrOk && !!pr.visual_approved_at;
   let files = [];
   if (online) { try { files = (await engine("/musicas")).files; } catch { /* sem motor */ } }
   const music = h("select", { "aria-label": "Música" }, h("option", { value: "" }, "Sem música"),
@@ -377,6 +381,7 @@ async function stageMontagem(pr, env) {
   vol.addEventListener("input", () => { volLbl.textContent = `${vol.value} dB`; });
   const btn = h("button", { class: "btn-gold", type: "button" }, pr.render ? "Montar de novo" : "Montar vídeo");
   btn.disabled = !ready || !online || pr.stage_status.montagem === "gerando";
+  pend.addEventListener("change", () => { btn.disabled = !(ready || (pend.checked && narrOk)) || !online || pr.stage_status.montagem === "gerando"; });
   btn.addEventListener("click", async () => {
     btn.disabled = true;
     try {
@@ -388,7 +393,7 @@ async function stageMontagem(pr, env) {
         if (error) throw error;
         mus = { source: "upload", path, name: f.name };
       } else if (music.value) mus = { source: "pasta", name: music.value.slice(6) };
-      await engine(`/producao/${pr.id}/montar`, { method: "POST", body: { music: mus, volume_db: Number(vol.value) } });
+      await engine(`/producao/${pr.id}/montar`, { method: "POST", body: { music: mus, volume_db: Number(vol.value), allow_placeholders: pend.checked } });
       reload(pr.id);
     } catch (e) { setMsg(m, e.message, true); btn.disabled = false; }
   });
@@ -402,10 +407,13 @@ async function stageMontagem(pr, env) {
     !ready && h("p", { class: "muted small" }, !pr.narration?.path ? "Envie o áudio na etapa Narração para montar o vídeo final."
       : pr.stage_status.narracao === "revisar" ? "Ouça os avisos da narração e clique em “Ouvi, está certo”." : "Aprove o visual para montar."),
     pr.narration?.provisional && h("p", { class: "small text-bad" }, "Voz provisória: o vídeo sai marcado para não publicar."),
-    h("p", { class: "small muted" }, "1080×1920 · legendas palavra a palavra em dourado (tempos do áudio real) · zoom lento nas imagens · música abaixa sozinha quando há voz."),
+    h("p", { class: "small muted" }, `${longo ? "1920×1080 (vídeo longo) · cartela de capítulo por ~2 s" : "1080×1920"} · legendas palavra a palavra em dourado (tempos do áudio real) · zoom/pan nas imagens · música abaixa sozinha quando há voz.`),
+    await jobProgress(pr),
+    longo && h("label", { class: "small" }, pend, " Montar mesmo com cenas sem imagem (cartela “imagem pendente”) — só para teste"),
     h("div", { class: "nf-filters" }, music, h("label", { class: "nf-select" }, h("span", {}, "ou upload"), up),
       h("label", { class: "nf-select" }, h("span", {}, "Volume da música"), vol), volLbl, btn),
-    pr.render && h("p", { class: "small muted" }, `${pr.render.duration_s}s · ${pr.render.size_mb} MB · ${pr.render.width}×${pr.render.height}${pr.music ? ` · música: ${pr.music.name}` : ""}`),
+    pr.render && h("p", { class: "small muted" }, `${pr.render.duration_s}s · ${pr.render.size_mb} MB · ${pr.render.width}×${pr.render.height}${pr.music ? ` · música: ${pr.music.name}` : ""}`,
+      pr.render.placeholders ? h("span", { class: "text-bad" }, ` · ${pr.render.placeholders} cenas em cartela (teste, não publicar)`) : ""),
     player, m);
 }
 

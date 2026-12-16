@@ -148,11 +148,16 @@ export function stageVisual(env) {
     !approved && batchUpload(env, mode, wpm));
 
   // ---- portão ----
-  const gate = h("div", { class: `pd-gate ${ready.length === scenes.length ? "ok" : ""}` },
-    h("strong", {}, `${ready.length} de ${scenes.length} cenas prontas`),
+  const uniq = scenes.filter((s) => s.reuse_of == null);
+  const uniqDone = uniq.filter((s) => s.media?.path).length;
+  const covered = scenes.filter((s) => s.media?.path || (s.reuse_of != null && scenes[s.reuse_of]?.media?.path)).length;
+  const gate = h("div", { class: `pd-gate ${uniqDone === uniq.length ? "ok" : ""}` },
+    h("strong", {}, `Imagens únicas: ${uniqDone} de ${uniq.length} prontas`),
+    h("span", { class: "small muted" }, ` · ${covered} de ${scenes.length} cenas cobertas (${scenes.length - uniq.length} reaproveitam outra cena)`),
     h("span", { class: "small muted" }, " · ", scenes.map((s) =>
       s.media?.path
         ? h("span", { class: "pd-chip ok", title: `Cena ${s.idx + 1}` }, s.media.kind === "video" ? "🎞" : "🖼")
+        : s.reuse_of != null ? h("span", { class: "pd-chip ok", title: `Cena ${s.idx + 1} reaproveita a cena ${Number(s.reuse_of) + 1}` }, "↺")
         : h("a", { class: "pd-chip empty", href: `#cena-${s.idx}`, onclick: (e) => { e.preventDefault(); document.getElementById(`cena-${s.idx}`)?.scrollIntoView({ behavior: "smooth", block: "center" }); } }, String(s.idx + 1)))));
 
   return env.stageCard("visual", "2 · Visual", pr, top, gate,
