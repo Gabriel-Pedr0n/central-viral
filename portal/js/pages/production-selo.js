@@ -56,6 +56,23 @@ function cut(frase, trecho) {
   return frase.replace(trecho, "").replace(/\s+([,.;:!?])/g, "$1").replace(/([,;:])\s*([.!?])/g, "$2").replace(/\s{2,}/g, " ").replace(/^[,;:\s]+/, "").trim();
 }
 
+/** Chave "Checador obrigatório": null = padrão (ligado em documental, desligado nas demais). */
+function requiredSwitch(env) {
+  const { pr } = env;
+  const effective = pr.fact_check_required ?? !!pr.documental;
+  const box = h("input", { type: "checkbox" });
+  box.checked = effective;
+  const sm = h("span", { class: "small muted" });
+  box.addEventListener("change", async () => {
+    try { await patch(pr, { fact_check_required: box.checked }); env.reload(); } catch (e) { sm.textContent = e.message; }
+  });
+  return h("label", { class: "small fc-switch" }, box, " Checador obrigatório ", who("you"),
+    h("span", { class: "muted" }, effective
+      ? " — ligado: afirmações pendentes travam o Selo e o pacote."
+      : " — desligado: a lista continua aqui, mas não trava; o pacote leva o lembrete “publicado sem checagem de fatos”."),
+    pr.fact_check_required == null ? h("span", { class: "muted" }, ` (padrão: ${pr.documental ? "ligado em documental" : "desligado"})`) : "", sm);
+}
+
 export function stageChecador(env) {
   const { pr } = env;
   const fc = pr.fact_checks;
@@ -139,7 +156,8 @@ export function stageChecador(env) {
 
   return h("section", { class: "card bd-section pd-stage" },
     h("div", { class: "bd-section-head" }, h("h2", { class: "ai-group-title" }, "Checador de Fatos ", who("ai"), " ", who("you"), " ", who("code")),
-      h("span", { class: "small muted" }, fc ? `${fc.items.length} afirmações · ${pend} pendentes` : "obrigatório fora do modo documental")),
+      h("span", { class: "small muted" }, fc ? `${fc.items.length} afirmações · ${pend} pendentes` : "")),
+    requiredSwitch(env),
     h("p", { class: "small muted" }, "A IA marca o que precisa de fonte e diz onde conferir; ela não confirma fatos. Você anexa a fonte, reescreve ou remove. Números, datas e pessoas reais têm risco mínimo médio e nunca entram no lote."),
     stale ? h("div", { class: "pd-gate small text-bad" }, "O roteiro mudou depois do Checador: rode de novo para o Selo aceitar.") : "",
     h("div", { class: "ai-actions" }, run, loteBtn || ""), m,
@@ -193,8 +211,9 @@ export async function stageSelo(env) {
     h("div", { class: "bd-section-head" }, h("h2", { class: "ai-group-title" }, "Selo de Originalidade ", who("code"), " ", who("ai")),
       h("span", { class: `pd-seal ${seal.aprovado ? "pd-seal-ok" : "pd-seal-bad"}` }, `${seal.nota}/100`)),
     status,
+    (seal.avisos || []).length ? h("div", { class: "pd-gate small text-warn" }, "⚠ ", seal.avisos.join(" · "), " (Checador não obrigatório nesta produção)") : "",
     h("ul", { class: "ai-list small" }, (seal.itens || []).map((it) => h("li", {},
-      h("strong", { class: it.ok ? "text-ok" : (it.bloqueia ? "text-bad" : "") }, `${it.ok ? "✓" : "✗"} ${it.nome} (${it.peso})`), ` — ${it.detalhe}`,
+      h("strong", { class: it.aviso ? "text-warn" : it.ok ? "text-ok" : (it.bloqueia ? "text-bad" : "") }, `${it.aviso ? "⚠" : it.ok ? "✓" : "✗"} ${it.nome} (${it.peso})`), ` — ${it.detalhe}`,
       !it.ok && it.bloqueia ? h("span", { class: "small text-bad" }, " · bloqueia") : ""))),
     par ? h("div", { class: "card" }, h("div", { class: "card-label" }, "Parecer ", who("ai")), h("p", { class: "small" }, par)) : "",
     h("div", { class: "ai-actions" }, parBtn), m,

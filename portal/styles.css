@@ -654,3 +654,6 @@ a.vv-title:hover { color: var(--gold); }
 .ex-diff { margin: 6px 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 0.85rem; }
 .ex-old { color: var(--bad); text-decoration: line-through; opacity: 0.85; }
 .ex-new { color: var(--ok); }
+.text-warn { color: #e0b03c; }
+.pd-gate.text-warn { border-color: #e0b03c; }
+.fc-switch { display: block; margin: 6px 0; }

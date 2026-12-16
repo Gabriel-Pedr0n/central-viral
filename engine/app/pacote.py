@@ -85,5 +85,7 @@ def build_zip(supa: UserSupabase, pid: int, textos: dict) -> Path:
             "Conteúdo alterado ou sintético: " + ("MARCAR no YouTube Studio" if t.get("sintetico") else "não marcar (sem cenas de IA realistas)"),
             f"Selo de Originalidade: {seal.get('nota')}/100 (mínimo {seal.get('minimo')}), calculado por código.",
         ]
+        if seal.get("checador_obrigatorio") is False and seal.get("avisos"):
+            lemb += ["", "ATENÇÃO: publicado sem checagem de fatos (" + "; ".join(seal["avisos"]) + ")."]
         z.writestr("lembretes.txt", "\n".join(lemb))
     return out
