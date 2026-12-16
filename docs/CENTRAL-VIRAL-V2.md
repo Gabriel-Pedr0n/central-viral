@@ -48,6 +48,7 @@ Um conjunto de "especialistas" de IA, cada um com instruções próprias, crité
 4. **Especialista em Título e Thumbnail (CTR)** — gera e ranqueia títulos, avalia as 3 thumbnails (legibilidade no celular, contraste, curiosidade, coerência com o título), aponta clickbait que gera abandono.
 5. **Especialista em SEO e Descoberta** — palavras-chave, descrição, capítulos, tags, hashtags e idioma; sugere termos com base no Niche Finder.
 6. **Estrategista de Canal e Nicho** — posicionamento, frequência, séries, variação entre vídeos do canal (evitar "cara de modelo"), RPM estimado do nicho, próximos vídeos.
+8. **Checador de Fatos (curiosidades)** — *pendência anotada em 16/12/2026 para a Fase 5*: em vídeos de curiosidade (sem fontes como o Modo Documental), marca no roteiro cada afirmação factual que precisa de fonte (números, datas, nomes técnicos, "estudos mostram"), diz o grau de risco e sugere onde conferir (ex.: Embrapa, órgãos oficiais). O roteiro só vai para o pacote com as afirmações marcadas resolvidas (fonte anexada, reescrita ou removida).
 7. **Revisor de Originalidade** — junta os resultados do código (semelhança, frames, origem da narração, créditos) com uma leitura da IA e emite o **Selo de Originalidade**.
 
 Regras do Painel:
