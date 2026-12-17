@@ -1,6 +1,7 @@
 // Etapa Visual da Produção: upload manual (Gemini / clipes próprios), prompts prontos, lote e portão de aprovação.
 import { supabase } from "../supabase.js";
 import { h, fill, fmtInt } from "../dom.js";
+import { googleBlock, googleList, wasSearched, fileFromPaste, fileFromUrl } from "./google-images.js";
 
 export const MODES = { imagens: "Imagens", animacao: "Animação 100% vídeo", misto: "Misto" };
 const DEFAULT_WPM = 140;
@@ -145,7 +146,8 @@ export function stageVisual(env) {
       mode !== "animacao" && copyBtn(() => allPrompts(scenes), "Copiar todos os prompts"),
       mode === "animacao" && copyBtn(() => scenes.map((s) => sceneSheet(s, wpm, styleTa.value)).join("\n\n"), "Copiar todas as fichas"),
       saveDefault),
-    !approved && batchUpload(env, mode, wpm));
+    !approved && batchUpload(env, mode, wpm),
+    !approved && mode !== "animacao" && googleAll(pr));
 
   // ---- portão ----
   const uniq = scenes.filter((s) => s.reuse_of == null);
@@ -179,8 +181,9 @@ function sceneRow(env, s, mode, wpm, styleTa, approved) {
 
   const accept = mode === "imagens" ? "image/jpeg,image/png,image/webp" : mode === "animacao" ? "video/mp4" : "image/jpeg,image/png,image/webp,video/mp4";
   const input = h("input", { type: "file", accept, hidden: true });
-  const attach = async (file) => {
+  const attach = async (file, fromWeb = false) => {
     if (!file) return;
+    const web = fromWeb || wasSearched(pr.id, s.idx);
     if (file.size > 45e6) { msg.className = "ai-status small text-bad"; msg.textContent = "Arquivo maior que 45 MB."; return; }
     const meta = await readMeta(file);
     const chk = checkFile(meta, mode, est);
@@ -189,10 +192,13 @@ function sceneRow(env, s, mode, wpm, styleTa, approved) {
     try {
       const path = await uploadFile(env.uid, pr.id, s.idx, file);
       await saveScenes(pr.id, { [s.idx]: {
-        media: { path, kind: meta.kind, provider: "upload", license: "upload próprio", name: file.name, w: meta.w, h: meta.h, duration: meta.duration ?? null },
+        media: web
+          // imagem achada na web (Google Imagens): origem "web", licença não conferida; o Selo só avisa (não trava)
+          ? { path, kind: meta.kind, provider: "web", source_type: "web", license: null, name: file.name, w: meta.w, h: meta.h, duration: meta.duration ?? null }
+          : { path, kind: meta.kind, provider: "upload", license: "upload próprio", name: file.name, w: meta.w, h: meta.h, duration: meta.duration ?? null },
         dur_est: Math.round(est * 10) / 10, fit: s.fit || "hold", keep_audio: false,
       } });
-      if (m?.path && m.provider === "upload") supabase.storage.from("producoes").remove([m.path]);
+      if (m?.path && (m.provider === "upload" || m.provider === "web")) supabase.storage.from("producoes").remove([m.path]);
       env.reload();
     } catch (e) { msg.className = "ai-status small text-bad"; msg.textContent = e.message; }
   };
@@ -205,10 +211,27 @@ function sceneRow(env, s, mode, wpm, styleTa, approved) {
   drop.addEventListener("dragleave", () => drop.classList.remove("over"));
   drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); attach(e.dataTransfer.files[0]); });
 
+  // colar imagem (Ctrl+V) ou link de imagem: origem "web"
+  const paste = mode !== "animacao" && h("input", { class: "nf-search small", placeholder: "Cole aqui a imagem (Ctrl+V) ou o link dela e tecle Enter", "aria-label": `Colar imagem na cena ${s.idx + 1}`, style: "min-width:18em" });
+  const fail = (e) => { msg.className = "ai-status small text-bad"; msg.textContent = e.message; };
+  paste && paste.addEventListener("paste", async (e) => {
+    const hasFile = [...(e.clipboardData?.items || [])].some((i) => i.kind === "file");
+    if (!hasFile) return;   // texto: deixa colar no campo e o Enter busca o link
+    e.preventDefault();
+    try { const f = await fileFromPaste(e); if (f) attach(f, true); } catch (err) { fail(err); }
+  });
+  paste && paste.addEventListener("keydown", async (e) => {
+    if (e.key !== "Enter" || !paste.value.trim()) return;
+    if (!/^https?:\/\//i.test(paste.value.trim())) { fail(new Error("cole um link que comece com http")); return; }
+    msg.className = "ai-status small muted"; msg.textContent = "Baixando a imagem do link…";
+    try { attach(await fileFromUrl(paste.value.trim()), true); } catch (err) { fail(err); }
+  });
+  drop.addEventListener("paste", async (e) => { try { const f = await fileFromPaste(e); if (f) { e.preventDefault(); attach(f, true); } } catch (err) { fail(err); } });
+
   const remove = m?.path && h("button", { class: "btn-ghost bd-copy", type: "button" }, "Remover");
   remove && remove.addEventListener("click", async () => {
     await saveScenes(pr.id, { [s.idx]: { media: null } });
-    if (m.provider === "upload") supabase.storage.from("producoes").remove([m.path]);
+    if (m.provider === "upload" || m.provider === "web") supabase.storage.from("producoes").remove([m.path]);
     env.reload();
   });
 
@@ -241,10 +264,13 @@ function sceneRow(env, s, mode, wpm, styleTa, approved) {
     preview,
     h("div", { class: "pd-scene-body" },
       h("div", { class: "small" }, h("strong", {}, `Cena ${s.idx + 1} `), h("span", { class: "muted" }, `· ~${fmtS(est)} · `),
-        m?.path ? h("span", { class: "text-ok" }, `✓ ${m.kind === "video" ? "clipe" : "imagem"} (${m.name || m.provider})`) : h("span", { class: "text-bad" }, "sem arquivo")),
+        m?.path ? h("span", { class: "text-ok" }, `✓ ${m.kind === "video" ? "clipe" : "imagem"} (${m.name || m.provider})`) : h("span", { class: "text-bad" }, "sem arquivo"),
+        m?.source_type === "web" ? h("span", { class: "text-warn" }, " · da web, licença não conferida") : ""),
       h("div", { class: "small" }, `“${s.frase}”`),
       promptBlock,
       !approved && h("div", { class: "pd-attach" }, drop, input, remove),
+      !approved && mode !== "animacao" && s.reuse_of == null && googleBlock(pr, s),
+      !approved && paste && h("div", { class: "nf-filters small" }, paste),
       clipOpts, env.sceneExtra?.(s, approved), msg,
       !approved && h("details", { class: "ai-why" }, h("summary", {}, "Buscar automático (Pixabay, Wikimedia, Openverse, Internet Archive, LoC)"), env.searchRow(pr, s))));
 }
@@ -377,4 +403,12 @@ export function approvalGate(env) {
     env.eleven && !env.online && h("span", { class: "small text-bad" }, " Motor desconectado."),
     !pr.visual_approved_at && h("span", { class: "small muted" }, ` Duração estimada: ~${Math.round(totalEst)}s a ${fmtInt(wpm)} palavras/min.`),
     box);
+}
+
+// ---------- Google Imagens: lista de buscas das cenas sem imagem ----------
+function googleAll(pr) {
+  const box = h("div", {});
+  const b = h("button", { class: "btn-ghost bd-copy", type: "button" }, "Buscar todas as cenas sem imagem (Google Imagens)");
+  b.addEventListener("click", () => { fill(box, h("div", { class: "card-label" }, "Uma busca por cena (abra uma de cada vez)"), googleList(pr)); });
+  return h("div", { class: "ai-actions" }, b, box);
 }

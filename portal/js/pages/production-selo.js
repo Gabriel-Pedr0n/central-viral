@@ -224,6 +224,7 @@ export async function stageSelo(env) {
       h("span", { class: `pd-seal ${seal.aprovado ? "pd-seal-ok" : "pd-seal-bad"}` }, `${seal.nota}/100`)),
     status,
     (seal.avisos || []).length ? h("div", { class: "pd-gate small text-warn" }, "⚠ ", seal.avisos.join(" · "), " (Checador não obrigatório nesta produção)") : "",
+    seal.web_sem_licenca > 0 ? h("div", { class: "pd-gate small text-warn" }, `⚠ ${seal.web_sem_licenca} ${seal.web_sem_licenca === 1 ? "imagem da web" : "imagens da web"} sem licença conferida (não trava o Selo)`) : "",
     h("ul", { class: "ai-list small" }, (seal.itens || []).map((it) => h("li", {},
       h("strong", { class: it.aviso ? "text-warn" : it.ok ? "text-ok" : (it.bloqueia ? "text-bad" : "") }, `${it.aviso ? "⚠" : it.ok ? "✓" : "✗"} ${it.nome} (${it.peso})`), ` — ${it.detalhe}`,
       !it.ok && it.bloqueia ? h("span", { class: "small text-bad" }, " · bloqueia") : ""))),
