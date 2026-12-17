@@ -13,8 +13,10 @@ const PROVIDERS = [
     faz: "Gerar a imagem da cena pela API com o prompt de imagem (EN) da cena. Hoje: sem botões ainda; o padrão é você gerar no Gemini e anexar." },
   { id: "openai", name: "OpenAI (imagem)", cats: ["imagem", "video"], where: "Supabase Secrets: OPENAI_API_KEY", toggle: "imagem_ia.openai.ativo",
     faz: "Gerar a imagem da cena pela API com o prompt de imagem (EN). Hoje: sem botões ainda." },
-  { id: "minimax", name: "MiniMax (vídeo, MiniMax-H3)", cats: ["video"], where: "Supabase Secrets: MINIMAX_API_KEY", toggle: "video_ia.ativo",
-    faz: "Animar a imagem aprovada da cena (5 a 10 s) com o prompt de vídeo (EN) da cena. Só nos modos Misto/Animação, botão discreto por cena." },
+  { id: "minimax", name: "MiniMax (vídeo, padrão MiniMax-H3-Lite)", cats: ["video"], where: "Supabase Secrets: MINIMAX_API_KEY", toggle: "video_ia.ativo",
+    faz: "Animar a imagem aprovada da cena (5 a 10 s) com o prompt de vídeo (EN) da cena. Só nos modos Misto/Animação, botão discreto por cena. Teto: US$ 0,05 por segundo.",
+    passos: ["Criar conta em platform.minimax.io e pôr saldo.", "Colocar MINIMAX_API_KEY em Supabase → Edge Functions → Secrets.",
+      "Ligar o interruptor aqui.", "Primeiro teste: 1 clipe de 5 s no Lite (~US$ 0,20), confirmado por você na Carteira."] },
   { id: "elevenlabs", name: "ElevenLabs", cats: ["voz"], where: "engine/.env: ELEVENLABS_API_KEY", off: true,
     faz: "Narração por API (desligada por padrão; a narração é sua)." },
 ];
@@ -81,7 +83,10 @@ export async function renderWallet(main, ctx) {
     supabase.from("settings").select("key,value"),
     supabase.from("production_costs").select("*").gt("cost_usd", 0).order("cost_usd", { ascending: false }).limit(30),
     supabase.from("channel_costs").select("*").order("cost_usd", { ascending: false }),
-    supabase.functions.invoke("ai", { body: { action: "carteira_status" } }).then((r) => r.data?.keys || {}).catch(() => ({})),
+    Promise.all([
+      supabase.functions.invoke("ai", { body: { action: "carteira_status" } }).then((r) => r.data?.keys || {}).catch(() => ({})),
+      supabase.functions.invoke("video", { body: { action: "status", provider: "minimax" } }).then((r) => r.data).catch(() => null),
+    ]).then(([k, v]) => ({ ...k, ...(v ? { minimax: !!v.chave } : {}) })),
     engineOnline() ? engineRequest("/health").catch(() => null) : Promise.resolve(null),
     Promise.all(["texto", "imagem", "video", "voz"].map((c) => supabase.rpc("wallet_limits", { cat: c }).then((r) => [c, r.data]))).then(Object.fromEntries),
   ]);
@@ -169,6 +174,8 @@ export async function renderWallet(main, ctx) {
           h("div", { class: "muted" }, p.where)),
         off && h("p", { class: "small text-bad" }, "Desligado (ElevenLabs desligado por padrão). Liga em Configurações → Narração."),
         h("p", { class: "small muted" }, p.faz),
+        p.toggle && h("p", { class: "small" }, `Ligado: ${setting(p.toggle) === true ? "sim" : "não"}`),
+        p.passos && h("details", { class: "ai-why" }, h("summary", {}, "Como ligar no futuro"), h("ol", { class: "ai-list small" }, p.passos.map((t) => h("li", {}, t)))),
         p.toggle ? (() => {
           const cb = h("input", { type: "checkbox" }); cb.checked = setting(p.toggle) === true;
           const st = h("span", { class: "small" });
