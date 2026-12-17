@@ -8,7 +8,7 @@ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.1
 
 const MODEL = "claude-sonnet-5-5";
 const FEATURE = "cenas_detalhar";
-const PROMPT_VERSION = "c1";
+const PROMPT_VERSION = "c2";
 const PRICE_FALLBACK = { input: 2.0, output: 10.0 };
 const MAX_CENAS = 8;
 export const CAMPOS = ["sujeito", "secundarios", "cenario", "luz_cor", "camera", "negativo", "continuidade",
@@ -156,11 +156,13 @@ Deno.serve(async (req) => {
     const client = new Anthropic({ apiKey: Deno.env.get("ANTHROPIC_API_KEY") });
     let resp: Anthropic.Message;
     try {
-      resp = await client.messages.create({
-        model: MODEL, max_tokens: 32000, system: SYSTEM,
+      // streaming (a resposta de 8 cenas em PT e EN é longa; sem stream o SDK recusa pedidos que podem passar de 10 min).
+      // max_tokens: ~1.600 tokens por cena (12 campos × PT e EN) × 8 cenas ≈ 13 mil + folga do JSON
+      resp = await client.messages.stream({
+        model: MODEL, max_tokens: 24000, system: SYSTEM,
         messages: [{ role: "user", content }],
         output_config: { effort: "medium", format: { type: "json_schema", schema: SCHEMA } },
-      } as Anthropic.MessageCreateParamsNonStreaming);
+      } as Anthropic.MessageCreateParamsStreaming).finalMessage();
     } catch (e) {
       const msg = e instanceof Anthropic.APIError ? `${e.status ?? ""} ${e.message}` : String(e);
       await log({ status: "erro", error: msg.slice(0, 500) });
