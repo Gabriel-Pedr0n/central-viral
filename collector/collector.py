@@ -499,6 +499,46 @@ def refresh_videos(db: DB, yt: YouTube, new_ids: list[str], recent: list[str], s
 
 
 # ---------------- main ----------------
+def track_my_channels(db: DB, yt: YouTube, known: dict, stats: dict) -> None:
+    """Meus Canais: garante que os canais do usuário (my_channels com id do YouTube, não arquivados) estejam
+    entre os acompanhados. Só o canal novo custa 1 unidade (channels.list, tipo "meus_canais"); depois ele é
+    atualizado junto com os outros acompanhados. Não passa pelos filtros de descoberta (inscritos, tutorial)."""
+    rows = db.select("my_channels", select="*")
+    ids = sorted({r["yt_channel_id"] for r in rows if r.get("yt_channel_id") and not r.get("archived_at")})
+    stats["meus_canais"] = len(ids)
+    if not ids:
+        return
+    novos = [cid for cid in ids if cid not in known]
+    parados = [cid for cid in ids if cid in known and not known[cid].get("tracking")]
+    for batch in chunks(parados, 100):
+        db.update("channels", {"tracking": True}, id=f"in.({','.join(batch)})")
+        for cid in batch:
+            known[cid]["tracking"] = True
+    if not novos:
+        return
+    prev, yt.kind = yt.kind, "meus_canais"
+    try:
+        now_iso = iso(utcnow())
+        new_rows = []
+        for batch in chunks(novos, 50):
+            data = yt.get("channels", 1, "channels.list", {"n": len(batch), "meus_canais": True},
+                          part="snippet,statistics,contentDetails", id=",".join(batch), maxResults=50) or {}
+            for it in data.get("items", []):
+                row = channel_row(it, now_iso)
+                dl = (row["default_language"] or "")[:2].lower()
+                row.update({"lang": dl or "pt", "tracking": True})
+                new_rows.append(row)
+        if new_rows:
+            db.upsert("channels", new_rows, "id")
+            db.insert("channel_snapshots", [{"channel_id": r["id"], "subscriber_count": r["subscriber_count"],
+                                             "view_count": r["view_count"], "video_count": r["video_count"]} for r in new_rows])
+            for r in new_rows:
+                known[r["id"]] = {"id": r["id"], "tracking": True, "yt_status": "active"}
+        stats["meus_canais_novos"] = len(new_rows)
+    finally:
+        yt.kind = prev
+
+
 def track_posts(db: DB, yt: YouTube, stats: dict) -> None:
     """Fila de postagem: lê views/curtidas/comentários dos vídeos postados nos últimos 90 dias."""
     now = utcnow()
@@ -590,6 +630,14 @@ def main() -> int:
             print(f"[erro] fila de postagem: {e}")
             status = 1
         known = {r["id"]: r for r in db.select("channels", select="id,tracking,yt_status")}
+        print("0b) Meus canais")
+        try:
+            track_my_channels(db, yt, known, stats)
+        except QuotaExhausted:
+            raise
+        except Exception as e:  # noqa: BLE001  (não derruba a coleta principal)
+            print(f"[erro] meus canais: {e}")
+            status = 1
         print("1) Descoberta")
         candidates = discover(db, yt, known, args.max_searches, stats, args.max_recent, args.max_lang)
         print("2) Canais")
