@@ -14,7 +14,11 @@ const TEMA = { gancho: "Gancho", retencao: "Retenção", roteiro: "Roteiro", tit
   nicho: "Nicho", monetizacao: "Monetização", consistencia: "Consistência do canal" };
 const TIPO = { principio: "princípio", tatica: "tática", checklist: "checklist" };
 
+let pollTimer = null;
+let pollUntil = 0;   // depois de pedir uma extração, verifica por um tempo mesmo antes de o motor mudar a situação
+
 export async function renderLibrary(main) {
+  clearTimeout(pollTimer);
   const reload = () => renderLibrary(main);
   const [{ data: books }, { data: princ }] = await Promise.all([
     supabase.from("knowledge_books").select("*").order("created_at", { ascending: false }),
@@ -57,7 +61,7 @@ export async function renderLibrary(main) {
       const pm = msgBox();
       const running = String(p.status || "").startsWith("extraindo");
       const go = h("button", { class: "btn-ghost bd-copy", type: "button", disabled: running || p.status === "pronto" }, `Extrair (IA ~${fmtUsd(p.est_usd)})`);
-      const start = async () => { await engine(`/biblioteca/${b.id}/parte/${p.n}/extrair`, { method: "POST" }); reload(); };
+      const start = async () => { await engine(`/biblioteca/${b.id}/parte/${p.n}/extrair`, { method: "POST" }); pollUntil = Date.now() + 60_000; reload(); };
       go.addEventListener("click", async () => {
         go.disabled = true;
         try {
@@ -85,6 +89,7 @@ export async function renderLibrary(main) {
         h("td", {}, p.custo_usd ? fmtUsd(p.custo_usd) : "—"),
         h("td", { class: p.status === "pronto" ? "text-ok" : String(p.status).startsWith("bloq") || String(p.status).startsWith("erro") ? "text-bad" : "" },
           p.status, p.principios != null ? ` · ${p.principios} princípios${p.repetidos ? `, ${p.repetidos} repetidos descartados` : ""}` : "",
+          p.refeitos || p.descartados ? h("span", { class: "small text-warn" }, ` · trava contra cópia: ${p.refeitos || 0} refeitos, ${p.descartados || 0} descartados`) : "",
           p.liberado_usd ? h("span", { class: "small muted" }, ` · liberada até ${fmtUsd(p.liberado_usd * 1.5)}`) : ""),
         h("td", {}, go, pm));
     });
@@ -129,10 +134,16 @@ export async function renderLibrary(main) {
       })), tm);
   }).filter(Boolean);
 
+  // andamento: enquanto alguma parte estiver extraindo, confere a cada 4 s (sem recarregar a página)
+  const running = (books || []).some((b) => (b.parts || []).some((p) => String(p.status || "").startsWith("extraindo")));
+  if (running || Date.now() < pollUntil) {
+    pollTimer = setTimeout(() => { if (location.hash.startsWith("#/biblioteca") && main.isConnected) reload(); }, 4000);
+  }
+
   fill(main,
     h("section", { class: "card bd-section" },
       h("h2", { class: "ai-group-title" }, "Biblioteca de Conhecimento ", who("code"), " ", who("ai"), " ", who("you")),
-      h("p", { class: "small muted" }, "O arquivo e o texto ficam só no motor do seu PC (engine/workspace/biblioteca/), nunca no Git nem no Supabase. A IA extrai, uma vez, princípios com palavras próprias, sem citações; eles só entram nos especialistas depois da sua aprovação e se o livro estiver ligado. Peso nas decisões: métricas reais > políticas do YouTube > biblioteca."),
+      h("p", { class: "small muted" }, "O arquivo e o texto ficam só no motor do seu PC (engine/workspace/biblioteca/), nunca no Git nem no Supabase. A IA extrai, uma vez, princípios com palavras próprias, sem citações (uma trava por código compara cada princípio com o trecho de origem e refaz ou descarta o que ficar parecido demais); eles só entram nos especialistas depois da sua aprovação e se o livro estiver ligado. Peso nas decisões: métricas reais > políticas do YouTube > biblioteca."),
       h("div", { class: "nf-filters" }, file, title, send), um),
     h("section", { class: "card bd-section" }, h("h2", { class: "ai-group-title" }, "Livros e partes"),
       h("p", { class: "small muted" }, "Partes de até 400 páginas, enviadas em blocos de ~40 páginas (1 chamada de IA por bloco). A estimativa aparece antes; se passar do teto do mês, a parte não roda sem você liberar só ela."),

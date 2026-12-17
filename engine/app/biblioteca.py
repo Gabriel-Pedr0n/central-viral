@@ -30,6 +30,12 @@ MAX_BYTES = 80 * 1024 * 1024
 OUT_TOKENS_PER_BLOCK = 1800   # princípios por bloco (estimativa)
 PROMPT_TOKENS = 900           # instruções + esquema
 FALLBACK_PRICE = {"in": 2.0, "out": 10.0}   # US$/1M tokens (o valor real vem de api_prices)
+# Trava contra cópia (código, sem custo quando passa): mesmo medidor do Laboratório (shingles + cosseno de bigramas).
+# Calibrado no TXT de teste: frases visivelmente copiadas tinham >= 30% dos trechos de 4 palavras iguais à origem
+# ou >= 50% de cosseno de bigramas contra as 2 frases mais parecidas do bloco.
+COPIA_SHINGLES = 0.30
+COPIA_COSSENO = 0.50
+MAX_REESCRITAS_POR_BLOCO = 12   # passou disso no mesmo bloco: descarta (nunca gasta sem limite)
 THEMES = ("gancho", "retencao", "roteiro", "titulo", "thumbnail", "seo", "nicho", "monetizacao", "consistencia")
 
 
@@ -210,6 +216,33 @@ def _existing(supa: UserSupabase) -> dict[str, list[set[str]]]:
     return out
 
 
+_SENT = re.compile(r"(?<=[.!?:;])\s+")
+
+
+class _Fonte:
+    """Bloco de origem pré-processado para medir cópia de cada princípio."""
+
+    def __init__(self, texto: str):
+        from .lab import _norm_words, _shingles
+        self.sents = [x for x in _SENT.split(texto) if x.strip()]
+        self.win = [" ".join(self.sents[i:i + 2]) for i in range(len(self.sents))]
+        self.win_words = [_norm_words(w) for w in self.win]
+        self.sh4 = _shingles(_norm_words(texto), 4)
+
+    def medir(self, t: str) -> dict:
+        from .lab import _cosine, _norm_words, _shingles
+        a = _norm_words(t)
+        a4 = _shingles(a, 4)
+        c4 = len(a4 & self.sh4) / len(a4) if a4 else 0.0
+        best, cos = "", 0.0
+        for w, ww in zip(self.win, self.win_words):
+            c = _cosine(a, ww)
+            if c > cos:
+                best, cos = w, c
+        return {"copia": c4 >= COPIA_SHINGLES or cos >= COPIA_COSSENO, "shingles": round(c4, 3), "cosseno": round(cos, 3),
+                "origem": best[:2000]}
+
+
 def _set_part(supa: UserSupabase, book_id: int, n: int, **data) -> None:
     book = _get_book(supa, book_id)
     parts = [({**p, **data} if p["n"] == n else p) for p in (book.get("parts") or [])]
@@ -224,35 +257,68 @@ def _run(supa: UserSupabase, book_id: int, n: int) -> None:
     part = next(p for p in book["parts"] if p["n"] == n)
     pages = _load_pages(book["file_sha256"])
     existing = _existing(supa)
-    cost, saved, dups = 0.0, 0, 0
+    cost, saved, dups, refeitos, descartados = 0.0, 0, 0, 0, 0
     blocks = list(range(part["de"], part["ate"] + 1, BLOCK_PAGES))
     for i, b0 in enumerate(blocks):
         b1 = min(part["ate"], b0 + BLOCK_PAGES - 1)
         texto = " ".join(pages[b0 - 1:b1])
-        _set_part(supa, book_id, n, status=f"extraindo bloco {i + 1} de {len(blocks)}")
+        _set_part(supa, book_id, n, status=f"extraindo bloco {i + 1} de {len(blocks)}", principios=saved,
+                  refeitos=refeitos, descartados=descartados)
         try:
             res = supa.call_ai("biblioteca_extrair", {"book_id": book_id, "part": n, "bloco": i, "texto": texto})
         except SupabaseError as e:
             st = "bloqueado pelo teto (use “liberar só esta parte”)" if e.status == 429 else f"erro: {e}"[:200]
-            _set_part(supa, book_id, n, status=st, custo_usd=round(cost, 4), blocos_feitos=i)
+            _set_part(supa, book_id, n, status=st, custo_usd=round(cost, 4), blocos_feitos=i,
+                      principios=saved, repetidos=dups, refeitos=refeitos, descartados=descartados)
             return
         cost += float(res.get("cost_usd") or 0)
+        fonte = _Fonte(texto)
+        marcados: list[tuple[str, str, str]] = []
         rows = []
         for pr in (res.get("output") or {}).get("principios", []):
             t, theme = str(pr.get("texto", "")).strip(), pr.get("tema")
             if theme not in THEMES or not (10 <= len(t) <= 600):
+                continue
+            if fonte.medir(t)["copia"]:
+                marcados.append((theme, pr.get("tipo") or "principio", t))
                 continue
             if _is_dup(t, existing.get(theme, [])):
                 dups += 1
                 continue
             existing.setdefault(theme, []).append(_words(t))
             rows.append({"book_id": book_id, "part": n, "theme": theme, "kind": pr.get("tipo") or "principio", "text": t})
+        # trava contra cópia: os marcados vão (só eles, nunca o livro) numa chamada barata por bloco para serem
+        # reescritos; cada resultado é medido de novo contra o bloco e, se ainda parecer cópia, é descartado.
+        if marcados:
+            lote = marcados[:MAX_REESCRITAS_POR_BLOCO]
+            descartados += len(marcados) - len(lote)
+            novos: list[dict] = []
+            pedido = "\n".join(f"- ({th}) {tx}" for th, _k, tx in lote)
+            if len(pedido) >= 200:
+                try:
+                    rr = supa.call_ai("biblioteca_extrair", {"book_id": book_id, "part": n, "bloco": 1000 + i, "texto": pedido})
+                    cost += float(rr.get("cost_usd") or 0)
+                    novos = (rr.get("output") or {}).get("principios", [])
+                except SupabaseError:
+                    novos = []
+            ok = 0
+            for pr in novos:
+                t, theme = str(pr.get("texto", "")).strip(), pr.get("tema")
+                if theme not in THEMES or not (10 <= len(t) <= 600) or fonte.medir(t)["copia"] or _is_dup(t, existing.get(theme, [])):
+                    continue
+                if ok >= len(lote):
+                    break
+                ok += 1
+                existing.setdefault(theme, []).append(_words(t))
+                rows.append({"book_id": book_id, "part": n, "theme": theme, "kind": pr.get("tipo") or "principio", "text": t})
+            refeitos += ok
+            descartados += len(lote) - ok
         if rows:
             r = supa.s.post(f"{supa.rest}/knowledge_principles", json=rows, headers={"Prefer": "return=minimal"}, timeout=30)
             supa._check(r)
             saved += len(rows)
     _set_part(supa, book_id, n, status="pronto", custo_usd=round(cost, 4), blocos_feitos=len(blocks),
-              principios=saved, repetidos=dups, extraido_em=_now())
+              principios=saved, repetidos=dups, refeitos=refeitos, descartados=descartados, extraido_em=_now())
 
 
 def start_extract(supa: UserSupabase, book_id: int, n: int) -> dict:
