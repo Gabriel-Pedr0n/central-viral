@@ -105,7 +105,7 @@ def read_pages(filename: str, data: bytes) -> tuple[str, list[str], bool]:
 # ---------------- custo ----------------
 def _prices(supa: UserSupabase) -> dict:
     try:
-        r = supa.s.get(f"{supa.rest}/api_prices", params={"provider": "eq.anthropic", "active": "eq.true",
+        r = supa.s.get(f"{supa.rest}/api_prices", params={"provider": "eq.anthropic", "model": "eq.claude-sonnet-5-5", "active": "eq.true",
                                                           "select": "unit,price_usd"}, timeout=30)
         supa._check(r)
         rows = {x["unit"]: float(x["price_usd"]) for x in r.json() if x.get("price_usd") is not None}
