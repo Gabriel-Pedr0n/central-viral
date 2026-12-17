@@ -5,6 +5,7 @@ import { googleBlock, googleList, wasSearched, fileFromPaste, fileFromUrl } from
 
 export const MODES = { imagens: "Imagens", animacao: "Animação 100% vídeo", misto: "Misto" };
 const DEFAULT_WPM = 140;
+const who = (k) => h("span", { class: `who who-${k}` }, { code: "Código", ai: "IA", you: "Você" }[k]);
 const ASPECT = 9 / 16;
 
 const words = (t) => (t || "").trim().split(/\s+/).filter(Boolean).length;
@@ -34,7 +35,18 @@ Regras para todas as imagens:
 
 Vou mandar uma cena por mensagem. Responda só com a imagem.`;
 }
-const scenePrompt = (s) => `Cena ${s.idx + 1}: ${s.prompt_en}`;
+const scenePrompt = (s) => `Cena ${s.idx + 1}: ${s.prompt_en || s.visual_pt || "(sem prompt)"}`;
+
+// ---------- prompt de vídeo/movimento (EN), montado por código a partir do enquadramento e da cena ----------
+const CAMERA = { zoom_in: "slow push-in toward the subject", zoom_out: "slow pull-back revealing the scene", pan_right: "slow pan to the right",
+  pan_left: "slow pan to the left", detalhe: "gentle close-up drift on a detail", normal: "subtle parallax, almost static camera" };
+export function videoPromptCode(s, estSec) {
+  const dur = Math.max(4, Math.min(10, Math.round(estSec || 5)));
+  const acao = s.prompt_parts?.acao || "natural, subtle motion of the elements already in the image";
+  return [`Camera: ${CAMERA[s.framing] || CAMERA.normal}.`, `Action: ${acao}.`,
+    "Pace: calm, documentary, continuous shot, no cuts.", `Duration: ${dur} s.`,
+    "Keep the composition, characters and style of the source image; no text, no logos, no new people."].join(" ");
+}
 const allPrompts = (scenes) => scenes.map(scenePrompt).join("\n\n");
 const sceneSheet = (s, wpm, style) => `Cena ${s.idx + 1} — duração alvo ~${fmtS(estSeconds(s.frase, wpm))} (vertical 9:16)
 Narração: "${s.frase}"
@@ -254,11 +266,28 @@ function sceneRow(env, s, mode, wpm, styleTa, approved) {
     clipOpts = h("div", { class: "small pd-warn" }, `Imagem ${m.w}×${m.h}: será recortada no centro.`);
   }
 
-  const promptBlock = mode === "animacao"
-    ? h("div", { class: "pd-prompt-box" }, h("pre", { class: "bd-pre" }, sceneSheet(s, wpm, styleTa.value)), copyBtn(() => sceneSheet(s, wpm, styleTa.value), "Copiar ficha"))
-    : mode === "misto"
-      ? h("div", { class: "pd-prompt-box" }, h("pre", { class: "bd-pre" }, scenePrompt(s)), copyBtn(scenePrompt(s), "Copiar prompt"), copyBtn(() => sceneSheet(s, wpm, styleTa.value), "Copiar ficha"))
-      : h("div", { class: "pd-prompt-box" }, h("pre", { class: "bd-pre" }, scenePrompt(s)), copyBtn(scenePrompt(s), "Copiar"));
+  // prompts SEMPRE visíveis e editáveis: imagem (PT e EN) e vídeo/movimento (EN). Qualquer chamada por API usa estes textos.
+  const ta = (val, label, ph) => { const t = h("textarea", { class: "si-note small", rows: 2, maxlength: 2000, "aria-label": label, placeholder: ph, disabled: approved }); t.value = val || ""; return t; };
+  const imgPt = ta(s.visual_pt, `Prompt de imagem PT, cena ${s.idx + 1}`, "descrição da imagem em português");
+  const imgEn = ta(s.prompt_en, `Prompt de imagem EN, cena ${s.idx + 1}`, "sem prompt em inglês: use “Gerar prompts faltando” ou escreva aqui");
+  const vid = ta(s.video_prompt_en || videoPromptCode(s, est), `Prompt de vídeo EN, cena ${s.idx + 1}`, "câmera, ação, ritmo, duração");
+  const saveField = (el, key) => el.addEventListener("change", async () => {
+    try { await saveScenes(pr.id, { [s.idx]: { [key]: el.value.trim() || null } }); msg.className = "ai-status small text-ok"; msg.textContent = "prompt salvo ✓"; }
+    catch (e) { msg.className = "ai-status small text-bad"; msg.textContent = e.message; }
+  });
+  saveField(imgPt, "visual_pt"); saveField(imgEn, "prompt_en"); saveField(vid, "video_prompt_en");
+  const missing = !s.prompt_en && h("button", { class: "btn-ghost bd-copy", type: "button" }, "Gerar prompts faltando");
+  missing && missing.addEventListener("click", () => {
+    const target = [...document.querySelectorAll("h2")].find((x) => /Prompts das cenas|Bíblia Visual/.test(x.textContent));
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    msg.className = "ai-status small muted";
+    msg.textContent = "Os prompts em inglês saem da Bíblia Visual (acima): crie a Bíblia (~US$ 0,02) e use “Gerar prompts de todas as cenas” (~US$ 0,05). As duas passam pela Carteira e você confirma. O prompt de vídeo já vem montado por código.";
+  });
+  const promptBlock = h("div", { class: "pd-prompt-box" },
+    h("div", { class: "card-label" }, "Prompt de imagem (PT)"), imgPt, h("div", { class: "ai-actions" }, copyBtn(() => imgPt.value, "Copiar PT")),
+    h("div", { class: "card-label" }, "Prompt de imagem (EN)"), imgEn, h("div", { class: "ai-actions" }, copyBtn(() => imgEn.value, "Copiar EN"), missing || ""),
+    h("div", { class: "card-label" }, "Prompt de vídeo / movimento (EN) ", who("code")), vid, h("div", { class: "ai-actions" }, copyBtn(() => vid.value, "Copiar vídeo")),
+    mode !== "imagens" ? h("details", { class: "ai-why" }, h("summary", {}, "Ficha de animação"), h("pre", { class: "bd-pre" }, sceneSheet(s, wpm, styleTa.value)), copyBtn(() => sceneSheet(s, wpm, styleTa.value), "Copiar ficha")) : "");
 
   return h("div", { class: `pd-scene ${m?.path ? "" : "pd-missing"}`, id: `cena-${s.idx}` },
     preview,

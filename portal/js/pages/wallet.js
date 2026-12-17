@@ -4,11 +4,19 @@ import { supabase } from "../supabase.js";
 import { h, fill, fmtUsd, fmtInt } from "../dom.js";
 import { engineOnline, engineRequest } from "../engine.js";
 
+// Conexões de IA: o padrão é manual. Ligar um provedor só mostra os botões "Gerar com API" nas cenas;
+// nada roda sozinho, tudo passa pela Carteira e você confirma. (`toggle` = chave em settings; sem toggle = sempre ligado)
 const PROVIDERS = [
-  { id: "anthropic", name: "Anthropic (Claude)", cats: ["texto"], where: "Supabase Secrets: ANTHROPIC_API_KEY" },
-  { id: "google", name: "Google Gemini / Omni", cats: ["video", "imagem", "texto"], where: "Supabase Secrets: GEMINI_API_KEY (Fase 3/4)" },
-  { id: "openai", name: "OpenAI", cats: ["imagem", "video"], where: "Supabase Secrets: OPENAI_API_KEY (Fase 3)" },
-  { id: "elevenlabs", name: "ElevenLabs", cats: ["voz"], where: "engine/.env: ELEVENLABS_API_KEY", off: true },
+  { id: "anthropic", name: "Anthropic (Claude)", cats: ["texto"], where: "Supabase Secrets: ANTHROPIC_API_KEY",
+    faz: "Texto da Central: roteiros, especialistas, Checador, Biblioteca e Oráculo (Haiku para classificar títulos)." },
+  { id: "google", name: "Google Gemini (imagem)", cats: ["imagem", "video", "texto"], where: "Supabase Secrets: GEMINI_API_KEY", toggle: "imagem_ia.google.ativo",
+    faz: "Gerar a imagem da cena pela API com o prompt de imagem (EN) da cena. Hoje: sem botões ainda; o padrão é você gerar no Gemini e anexar." },
+  { id: "openai", name: "OpenAI (imagem)", cats: ["imagem", "video"], where: "Supabase Secrets: OPENAI_API_KEY", toggle: "imagem_ia.openai.ativo",
+    faz: "Gerar a imagem da cena pela API com o prompt de imagem (EN). Hoje: sem botões ainda." },
+  { id: "minimax", name: "MiniMax (vídeo, MiniMax-H3)", cats: ["video"], where: "Supabase Secrets: MINIMAX_API_KEY", toggle: "video_ia.ativo",
+    faz: "Animar a imagem aprovada da cena (5 a 10 s) com o prompt de vídeo (EN) da cena. Só nos modos Misto/Animação, botão discreto por cena." },
+  { id: "elevenlabs", name: "ElevenLabs", cats: ["voz"], where: "engine/.env: ELEVENLABS_API_KEY", off: true,
+    faz: "Narração por API (desligada por padrão; a narração é sua)." },
 ];
 const CAT_LABEL = { texto: "Texto (IA)", imagem: "Imagem IA", video: "Vídeo IA", voz: "Voz" };
 const UNIT_LABEL = { mtok_in: "1M tokens entrada", mtok_out: "1M tokens saída", mtok_cache_read: "1M tokens cache (leitura)",
@@ -80,7 +88,7 @@ export async function renderWallet(main, ctx) {
   const setting = (k) => (sets || []).find((r) => r.key === k)?.value?.value;
   const eleven = (sets || []).find((r) => r.key === "narracao.elevenlabs")?.value?.enabled === true;
   const provSpent = (p) => (spent || []).filter((r) => r.provider === p).reduce((s, r) => s + Number(r.cost_usd), 0);
-  const keyState = (p) => p === "elevenlabs" ? (eng ? !!eng.keys?.elevenlabs : null) : keys[p];
+  const keyState = (p) => p === "elevenlabs" ? (eng ? !!eng.keys?.elevenlabs : null) : (p in keys ? keys[p] : undefined);
   const uid = ctx.session.user.id;
 
   const saveSetting = async (key, value, msg) => {
@@ -148,15 +156,25 @@ export async function renderWallet(main, ctx) {
         h("strong", {}, "bloqueio acima do teto"), " e ", h("strong", {}, "registro do custo real"), " depois. Respostas em cache não custam nada."),
       h("p", { class: "small" }, "Quem calcula: ", h("span", { class: "who who-code" }, "Código"), " estimativas, tetos e somas (sem IA, sem custo)."),
       h("div", { class: "nf-filters" }, h("label", { class: "nf-select" }, h("span", {}, "Pedir confirmação de texto acima de (US$)"), confIn), confSave, confMsg)),
+    h("h2", { class: "ai-group-title" }, "Conexões de IA"),
+    h("p", { class: "small muted" }, "O padrão é manual (Gemini/ChatGPT/Google Imagens fora daqui, você anexa). Ligar um provedor só mostra os botões “Gerar com API” nas cenas; nada roda sozinho e toda chamada passa pela Carteira com a sua confirmação. A chave nunca aparece: só sim/não."),
     h("div", { class: "wl-grid" }, PROVIDERS.map((p) => {
       const k = keyState(p.id);
       const off = p.off && !eleven;
       return h("section", { class: `card wl-card${off ? " wl-off" : ""}` },
         h("h3", {}, p.name),
         h("div", { class: "wl-key" }, "Chave: ",
-          k === true ? h("span", { class: "text-ok" }, "configurada ✓") : k === false ? h("span", { class: "text-bad" }, "não configurada") : h("span", { class: "muted" }, "motor desconectado"),
+          k === true ? h("span", { class: "text-ok" }, "configurada ✓") : k === false ? h("span", { class: "text-bad" }, "não configurada")
+            : k === undefined ? h("span", { class: "muted" }, "conferida quando a função de vídeo for publicada") : h("span", { class: "muted" }, "motor desconectado"),
           h("div", { class: "muted" }, p.where)),
         off && h("p", { class: "small text-bad" }, "Desligado (ElevenLabs desligado por padrão). Liga em Configurações → Narração."),
+        h("p", { class: "small muted" }, p.faz),
+        p.toggle ? (() => {
+          const cb = h("input", { type: "checkbox" }); cb.checked = setting(p.toggle) === true;
+          const st = h("span", { class: "small" });
+          cb.addEventListener("change", () => saveSetting(p.toggle, cb.checked, st));
+          return h("label", { class: "small" }, cb, " Ligado (mostra os botões “Gerar com API”; nada roda sozinho) ", st);
+        })() : h("p", { class: "small" }, p.off ? "" : "Ligado (núcleo da Central)."),
         h("p", { class: "small" }, `Gasto no mês: ${fmtUsd(provSpent(p.id))}`),
         p.cats.filter((c) => LIMIT_KEYS[c] && (p.id !== "google" || c !== "texto")).map(limitRow),
         h("details", { class: "ai-why" }, h("summary", {}, "Preços usados na estimativa"), priceTable(p)));
