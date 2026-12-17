@@ -670,3 +670,11 @@ a.vv-title:hover { color: var(--gold); }
 .pd-prompts { flex: 1 1 100%; min-width: 0; }
 .pd-prompt-final { white-space: pre-wrap; word-break: break-word; line-height: 1.55; font-size: 14px;
   background: var(--panel-2, #15151a); border: 1px solid var(--line, #2a2a33); border-radius: 8px; padding: 12px 14px; margin: 6px 0; user-select: all; }
+
+/* Publicar */
+.pub-ready { border-color: var(--gold, #C9A54C); }
+.pub-thumbs { display: flex; gap: 8px; flex-wrap: wrap; }
+.pub-thumb { background: none; border: 2px solid var(--line, #2a2a33); border-radius: 8px; padding: 4px; width: 220px; text-align: left; color: inherit; cursor: pointer; }
+.pub-thumb img { width: 100%; display: block; border-radius: 4px; margin-bottom: 4px; }
+.pub-thumb.on { border-color: var(--gold, #C9A54C); }
+.pub-check label { cursor: pointer; }

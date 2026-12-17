@@ -24,7 +24,7 @@ export const NAV = {
     { id: "estudio-de-video", label: "Estúdio de Vídeo", icon: "◫", phase: 4 },
     { id: "banco-de-imagens", label: "Banco de Imagens", icon: "▦" },
     { id: "efeitos-sonoros", label: "Efeitos Sonoros", icon: "♪", phase: 4 },
-    { id: "publicar", label: "Publicar", icon: "⇪", phase: 5 },
+    { id: "publicar", label: "Publicar", icon: "⇪" },
     { id: "fila-de-postagem", label: "Fila de postagem", icon: "☰" },
     { id: "meus-canais", label: "Meus Canais", icon: "▣" },
     { id: "ideias-salvas", label: "Ideias Salvas", icon: "✦" },
