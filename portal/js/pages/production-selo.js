@@ -4,6 +4,7 @@ import { supabase } from "../supabase.js";
 import { h } from "../dom.js";
 import { callAIPayload } from "../ai.js";
 import { engineDownload } from "../engine.js";
+import { addToQueue } from "./queue.js";
 
 const who = (k) => h("span", { class: `who who-${k}` }, { code: "Código", ai: "IA", you: "Você" }[k]);
 const msgBox = () => h("div", { class: "ai-status small" });
@@ -204,6 +205,17 @@ export async function stageSelo(env) {
     zip.disabled = false;
   });
 
+  // Fila de postagem (5B.3): só com o Selo aprovado (o banco confere de novo)
+  const { data: inQ } = await supabase.from("post_queue").select("id,status").eq("production_id", pr.id).neq("status", "cancelado").maybeSingle();
+  const queueBtn = inQ
+    ? h("a", { class: "btn-ghost bd-copy", href: "#/fila-de-postagem" }, `Na fila (${inQ.status}) →`)
+    : h("button", { class: "btn-ghost bd-copy", type: "button", disabled: !seal.aprovado }, "Adicionar à fila de postagem");
+  if (!inQ) queueBtn.addEventListener("click", async () => {
+    queueBtn.disabled = true;
+    try { await addToQueue(pr); say(m, "Na fila, com horário sugerido."); env.reload(); }
+    catch (e) { say(m, e.message, true); queueBtn.disabled = false; }
+  });
+
   const status = seal.aprovado
     ? h("div", { class: "pd-gate small text-ok" }, `✓ Selo aprovado: nota ${seal.nota} (mínimo ${seal.minimo}).`)
     : h("div", { class: "pd-gate small text-bad" }, h("strong", {}, `Pacote bloqueado · nota ${seal.nota} de ${seal.minimo}. `), seal.resumo || "Corrija os itens marcados.");
@@ -220,7 +232,7 @@ export async function stageSelo(env) {
     h("div", { class: "card-label" }, "Pronto para postar"),
     h("label", { class: "small" }, synth, " Marcar “conteúdo alterado ou sintético” no YouTube Studio",
       h("span", { class: "muted" }, synthDefault ? " (marcado por padrão: há cenas de IA realistas)" : seal.cenas_ia > 0 ? " (cenas de IA em estilo ilustrado)" : " (sem cenas de IA)")),
-    h("div", { class: "ai-actions" }, zip,
+    h("div", { class: "ai-actions" }, zip, " ", queueBtn,
       h("span", { class: "small muted" }, seal.aprovado ? " vídeo final, 3 thumbs (16:9 e 9:16), legenda .srt e textos" : " liberado quando o Selo for aprovado")));
 }
 

@@ -9,6 +9,9 @@ Fluxo de cada execução, do mais caro para o mais barato:
      video_count mudou desde a última leitura.
   4. Vídeos: `videos.list` em lotes de 50 (1 unidade/lote) para vídeos novos e
      para os publicados nos últimos 45 dias. Grava 1 video_snapshot por dia.
+  0. Fila de postagem (roda primeiro, é barato): vídeos marcados como "postado" na Fila,
+     por 90 dias, `videos.list` em grupos de 50 (1 unidade/grupo), cota com tipo "fila".
+     Grava um post_snapshot por leitura (2 por dia).
 
 Cota: antes de cada chamada, confere o gasto do dia (fuso do Pacífico) e para ao
 chegar no teto (QUOTA_BUDGET, padrão 8000). Toda chamada vai para api_quota_log.
@@ -496,6 +499,39 @@ def refresh_videos(db: DB, yt: YouTube, new_ids: list[str], recent: list[str], s
 
 
 # ---------------- main ----------------
+def track_posts(db: DB, yt: YouTube, stats: dict) -> None:
+    """Fila de postagem: lê views/curtidas/comentários dos vídeos postados nos últimos 90 dias."""
+    now = utcnow()
+    rows = db.select("post_queue", select="id,user_id,video_id,posted_at", status="eq.postado",
+                     track_until=f"gte.{iso(now)}")
+    rows = [r for r in rows if r.get("video_id")]
+    stats["fila"] = len(rows)
+    if not rows:
+        return
+    prev, yt.kind = yt.kind, "fila"
+    try:
+        by_vid: dict[str, list[dict]] = {}
+        for r in rows:
+            by_vid.setdefault(r["video_id"], []).append(r)
+        snaps = []
+        for batch in chunks(list(by_vid), 50):
+            data = yt.get("videos", 1, "videos.list", {"n": len(batch), "fila": True},
+                          part="statistics", id=",".join(batch), maxResults=50)
+            for item in (data or {}).get("items", []):
+                st = item.get("statistics", {})
+                for r in by_vid.get(item["id"], []):
+                    posted = parse_ts(r["posted_at"]) or now
+                    snaps.append({"user_id": r["user_id"], "queue_id": r["id"], "video_id": item["id"],
+                                  "taken_at": iso(now), "day": max(0, (now - posted).days),
+                                  "views": to_int(st.get("viewCount")), "likes": to_int(st.get("likeCount")),
+                                  "comments": to_int(st.get("commentCount"))})
+        if snaps:
+            db.insert("post_snapshots", snaps)
+        stats["fila_leituras"] = len(snaps)
+    finally:
+        yt.kind = prev
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Coletor do Central Viral")
     ap.add_argument("--max-searches", type=int, default=DEFAULT_MAX_SEARCHES,
@@ -545,6 +581,14 @@ def main() -> int:
                  channels_refreshed=0, terminated=0, playlists=0, videos=0)
     status = 0
     try:
+        print("0) Fila de postagem")
+        try:
+            track_posts(db, yt, stats)
+        except QuotaExhausted:
+            raise
+        except Exception as e:  # noqa: BLE001  (a fila nunca derruba a coleta principal)
+            print(f"[erro] fila de postagem: {e}")
+            status = 1
         known = {r["id"]: r for r in db.select("channels", select="id,tracking,yt_status")}
         print("1) Descoberta")
         candidates = discover(db, yt, known, args.max_searches, stats, args.max_recent, args.max_lang)
