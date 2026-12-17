@@ -90,10 +90,15 @@ Deno.serve(async (req) => {
 
     const [{ data: topics }, { data: vids }] = await Promise.all([
       userDb.from("topics").select("id,slug,name_pt,parent,description,risk_flags").eq("status", "aprovado").order("id"),
-      userDb.from("video_outliers").select("id,title,lang,duration_s,channel_title").in("id", todo),
+      // tabela videos (busca pela chave): a visão video_outliers é pesada e estoura o tempo em paralelo
+      userDb.from("videos").select("id,title,duration_s,audio_language,default_language,channels(title)").in("id", todo),
     ]);
     if (!topics?.length) throw new HttpError(422, "nenhum subtema aprovado");
-    const list = (vids ?? []).filter((v) => v.title);
+    const list = (vids ?? []).filter((v) => v.title).map((v) => ({
+      id: v.id, title: v.title, duration_s: v.duration_s,
+      lang: String(v.audio_language || v.default_language || "?").slice(0, 2).toLowerCase(),
+      channel_title: (v as { channels?: { title?: string } }).channels?.title ?? "",
+    }));
     if (!list.length) throw new HttpError(422, "vídeos não encontrados");
     const slugs = topics.map((t) => t.slug);
 
