@@ -41,28 +41,62 @@ export function missingFields(f) {
   return ALL_FIELDS.filter(([k]) => !filled(f?.[k])).map(([, l]) => l.replace(/ \(.*\)$/, "").toLowerCase());
 }
 
-/** Texto final de IMAGEM, montado por código. */
+// ---------- prompt completo ÚNICO, em texto corrido (montado por código a partir dos campos) ----------
+// Os campos são só para edição. Aqui eles viram 2 a 4 parágrafos sem rótulos. Nenhum detalhe é resumido:
+// só tiramos marcadores internos (#LOCAL:, @PERSONAGEM:) e frases que não cabem no tipo de prompt.
+const tidy = (t) => String(t || "")
+  .replace(/(^|\s)[#@][A-Z0-9_]{2,}:\s*/g, "$1")          // "#HORIZONTE: open field" → "open field"
+  .replace(/(^|\s)[#@]([A-Z0-9_]{2,})\b/g, "$1")          // código solto
+  .replace(/\s+/g, " ").trim();
+const sentence = (t) => { let x = tidy(t); if (!x) return ""; x = x[0].toUpperCase() + x.slice(1); return /[.!?]$/.test(x) ? x : `${x}.`; };
+// "no text, no logo, sem pessoas" → "text, logo, pessoas"
+const negList = (t) => tidy(t).replace(/[.]$/, "").split(/\s*[,;]\s*/).map((x) => x.replace(/^(no|not|without|sem|nada de|nenhum[a]?)\s+/i, "").trim()).filter(Boolean).join(", ");
+// frases da câmera que só fazem sentido em vídeo não entram no prompt de imagem
+const imageCamera = (t) => tidy(t).split(/(?<=[.!?])\s+/)
+  .filter((x) => !/\b(dolly|zoom|pan|tilt|orbit|travelling|tracking)\b/i.test(x) && !/camera is still|still in the image|câmera (é |fica )?parada/i.test(x)).join(" ");
+// "NOT present: a, b." / "NÃO aparece: a, b." dentro dos secundários vai para a frase final de exclusão
+const NOT_PRESENT = /\b(?:NOT present|Not present|NÃO aparecem?|Não aparecem?)\s*:\s*([^.]*)\.?/;
+const splitNotPresent = (t) => { const x = tidy(t); const m = x.match(NOT_PRESENT); return m ? [x.replace(m[0], "").trim(), m[1]] : [x, ""]; };
+const lowerFirst = (t) => (t ? t[0].toLowerCase() + t.slice(1) : t);
+
+/** Prompt completo de IMAGEM (texto corrido, sem rótulos e sem continuidade ou instruções de vídeo). */
 export function buildImagePrompt(f, { lang = "en", estilo = "", aspect = "16:9" } = {}) {
-  const L = lang === "en" ? LABEL_EN : LABEL_PT;
-  const head = lang === "en" ? `Style: ${estilo || "(defined by the Visual Bible)"}. Aspect ratio ${aspect}${aspect === "16:9" ? ", 1920×1080" : ", 1080×1920"}.`
-    : `Estilo: ${estilo || "(definido pela Bíblia Visual)"}. Proporção ${aspect}.`;
-  const body = IMG_FIELDS.filter(([k]) => filled(f?.[k])).map(([k]) => `${L[k]}: ${String(f[k]).trim()}`);
-  return [head, ...body].join("\n");
+  const res = aspect === "16:9" ? "1920×1080" : "1080×1920";
+  const en = lang === "en";
+  const p1 = en
+    ? `${sentence(estilo || "Style defined by the Visual Bible")} Format ${aspect}, ${res}.`
+    : `${sentence(estilo || "Estilo definido pela Bíblia Visual")} Formato ${aspect}, ${res}.`;
+  const [secs, ausentes] = splitNotPresent(f?.secundarios);
+  const p2 = [sentence(f?.cenario), sentence(f?.sujeito), sentence(secs)].filter(Boolean).join(" ");
+  const p3 = [sentence(f?.luz_cor), sentence(imageCamera(f?.camera))].filter(Boolean).join(" ");
+  const itens = [...negList(f?.negativo).split(", "), ...negList(ausentes).split(", ")].map((x) => x.trim()).filter(Boolean);
+  const neg = [...new Map(itens.map((x) => [x.toLowerCase(), x])).values()].join(", ");
+  const p4 = neg ? (en ? `Do not include: ${neg}.` : `Não incluir: ${neg}.`) : "";
+  return [p1, p2, p3, p4].filter(Boolean).join("\n\n");
 }
 
-/** Texto final de VÍDEO, montado por código (sem áudio). */
+/** Prompt completo de VÍDEO (texto corrido): início → o que se move → o que fica parado → câmera → fim → não incluir. */
 export function buildVideoPrompt(f, { lang = "en", dur = 6, aspect = "16:9" } = {}) {
-  const L = lang === "en" ? LABEL_EN : LABEL_PT;
-  const head = lang === "en" ? `Duration: ${dur} seconds. Aspect ratio ${aspect}. No audio.` : `Duração: ${dur} segundos. Proporção ${aspect}. Sem áudio.`;
-  const passos = passosText(f?.passos);
-  const lines = [head];
-  if (filled(f?.estado_inicial)) lines.push(`${L.estado_inicial}: ${f.estado_inicial}`);
-  if (passos) lines.push(lang === "en" ? `Subject motion, in steps:\n${passos}` : `Movimento do sujeito, em passos:\n${passos}`);
-  if (filled(f?.parado)) lines.push(`${L.parado}: ${f.parado}`);
-  if (filled(f?.camera_mov)) lines.push(`${L.camera_mov} (${lang === "en" ? "separate from the subject" : "separado do sujeito"}): ${f.camera_mov}`);
-  if (filled(f?.estado_final)) lines.push(`${L.estado_final}: ${f.estado_final}`);
-  if (filled(f?.negativo)) lines.push(`${L.negativo}: ${f.negativo}`);
-  return lines.join("\n");
+  const en = lang === "en";
+  const head = en ? `${dur}-second clip, ${aspect}, no audio.` : `Clipe de ${dur} segundos, ${aspect}, sem áudio.`;
+  const p1 = [head, sentence(f?.estado_inicial)].filter(Boolean).join(" ");
+  const passos = Array.isArray(f?.passos) ? f.passos.filter((p) => filled(p?.texto)) : passosParse(f?.passos);
+  let mov = "";
+  if (passos.length) {
+    const textos = [...new Set(passos.map((p) => tidy(p.texto)))];
+    if (textos.length === 1) {                      // o mesmo movimento o tempo todo: uma frase só, sem repetir
+      const ini = passos[0].de ?? 0, fim = passos[passos.length - 1].ate ?? dur;
+      mov = en ? `From ${ini} to ${fim} s, at constant speed, ${lowerFirst(sentence(textos[0]))}` : `De ${ini} a ${fim} s, com velocidade constante, ${lowerFirst(sentence(textos[0]))}`;
+    } else {
+      mov = passos.map((p) => (p.de != null ? (en ? `From ${p.de} to ${p.ate} s, ${lowerFirst(sentence(p.texto))}` : `De ${p.de} a ${p.ate} s, ${lowerFirst(sentence(p.texto))}`) : sentence(p.texto))).join(" ");
+    }
+  }
+  const p2 = [mov, sentence(f?.parado)].filter(Boolean).join(" ");
+  const p3 = [f?.camera_mov ? (en ? `Camera, separate from the subject: ${sentence(f.camera_mov)}` : `Câmera, separada do sujeito: ${sentence(f.camera_mov)}`) : "",
+    f?.estado_final ? (en ? `End of the clip: ${sentence(f.estado_final)}` : `Fim do clipe: ${sentence(f.estado_final)}`) : ""].filter(Boolean).join(" ");
+  const neg = negList(f?.negativo);
+  const p4 = neg ? (en ? `Do not include: ${neg}, cuts.` : `Não incluir: ${neg}, cortes.`) : "";
+  return [p1, p2, p3, p4].filter(Boolean).join("\n\n");
 }
 
 const clipDur = (est) => Math.max(4, Math.min(10, Math.round(est || 6)));
@@ -156,12 +190,13 @@ export function sceneDetailEditor(env, s, { est, approved, saveScenes, msg, copy
     status.textContent = miss.length ? `faltam (EN): ${miss.join(", ")}` : "todos os campos preenchidos (EN)";
     const img = buildImagePrompt(fEn, { lang: "en", estilo, aspect });
     const vid = buildVideoPrompt(fEn, { lang: "en", dur, aspect });
-    const pre = (t) => h("pre", { class: "bd-pre small" }, t);
+    const quadro = (t) => h("div", { class: "pd-prompt-final", tabindex: 0 }, t);
+    const big = (fn, label) => { const b = copyBtn(fn, label); b.className = "btn-gold"; return b; };
     fill(finalBox,
-      h("div", { class: "card-label" }, "Texto final de IMAGEM (EN) — é exatamente o que vai para a API"), pre(img), counter(img),
-      h("div", { class: "ai-actions" }, copyBtn(() => img, "Copiar imagem EN"), copyBtn(() => buildImagePrompt(fPt, { lang: "pt", estilo, aspect }), "Copiar imagem PT")),
-      h("div", { class: "card-label" }, `Texto final de VÍDEO (EN, ${dur} s, sem áudio)`), pre(vid), counter(vid),
-      h("div", { class: "ai-actions" }, copyBtn(() => vid, "Copiar vídeo EN"), copyBtn(() => buildVideoPrompt(fPt, { lang: "pt", dur, aspect }), "Copiar vídeo PT")),
+      h("div", { class: "card-label" }, "Prompt completo da IMAGEM (EN) — é exatamente o que vai para a API"), quadro(img), counter(img),
+      h("div", { class: "ai-actions" }, big(() => img, "Copiar prompt completo da IMAGEM"), copyBtn(() => buildImagePrompt(fPt, { lang: "pt", estilo, aspect }), "versão em PT")),
+      h("div", { class: "card-label" }, `Prompt completo do VÍDEO (EN, ${dur} s, sem áudio)`), quadro(vid), counter(vid),
+      h("div", { class: "ai-actions" }, big(() => vid, "Copiar prompt completo do VÍDEO"), copyBtn(() => buildVideoPrompt(fPt, { lang: "pt", dur, aspect }), "versão em PT")),
       parts.observacao ? h("div", { class: "pd-gate small text-warn" }, `Aviso da IA (a descrição visual não foi alterada): ${parts.observacao}`) : "");
   };
   const tabPt = h("button", { class: "btn-ghost bd-copy", type: "button" }, "PT");
@@ -188,10 +223,11 @@ export function sceneDetailEditor(env, s, { est, approved, saveScenes, msg, copy
   });
 
   setLang("pt"); renderFinal();
-  const box = h("details", { class: "ai-why" },
-    h("summary", {}, "Prompt detalhado (imagem e vídeo) ", status),
-    h("div", { class: "ai-actions" }, h("span", { class: "small muted" }, "Editar campos em: "), tabPt, tabEn),
-    fieldsBox, finalBox,
+  const box = h("div", { class: "pd-prompts" },
+    status, finalBox,
+    h("details", { class: "ai-why" }, h("summary", {}, "Editar os campos (o prompt completo é montado a partir deles)"),
+      h("div", { class: "ai-actions" }, h("span", { class: "small muted" }, "Editar campos em: "), tabPt, tabEn),
+      fieldsBox),
     !approved && h("div", { class: "ai-actions" }, one, campoSel, more));
   return box;
 }
