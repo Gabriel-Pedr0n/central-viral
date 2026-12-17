@@ -59,13 +59,60 @@ const NOT_PRESENT = /\b(?:NOT present|Not present|NÃO aparecem?|Não aparecem?)
 const splitNotPresent = (t) => { const x = tidy(t); const m = x.match(NOT_PRESENT); return m ? [x.replace(m[0], "").trim(), m[1]] : [x, ""]; };
 const lowerFirst = (t) => (t ? t[0].toLowerCase() + t.slice(1) : t);
 
+// ---------- checagens por código (só avisam, em amarelo; nunca mudam o texto) ----------
+const num = (s) => Number(String(s).replace(",", "."));
+/** Zoom × estado final: zoom de X% deixa tudo X% maior; "fica parado" = não muda de lugar (o tamanho muda com o zoom). */
+export function checkVideo(f) {
+  const out = [];
+  const cam = tidy(f?.camera_mov), fim = tidy(f?.estado_final), par = tidy(f?.parado);
+  const mz = cam.match(/(\d+(?:[.,]\d+)?)\s*%\s*(?:zoom|dolly|push)/i) || cam.match(/(?:zoom|dolly|push)[^.%]{0,40}?(\d+(?:[.,]\d+)?)\s*%/i);
+  const zoom = mz ? num(mz[1]) : null;
+  const grows = [...fim.matchAll(/(\d+(?:[.,]\d+)?)\s*%\s*(?:larger|bigger|maior|menor|smaller)/gi)].map((m) => num(m[1]));
+  if (zoom != null && grows.some((g) => Math.abs(g - zoom) > 0.5)) {
+    out.push(`Câmera com zoom de ${zoom}%, mas o estado final fala em ${grows.join("% / ")}%: com zoom de ${zoom}% tudo fica ${zoom}% maior. Ajuste um dos dois.`);
+  }
+  if (zoom == null && grows.length && /\b(still|parad[oa])\b/i.test(par)) {
+    out.push(`O estado final diz que algo fica ${grows.join("% / ")}% maior, mas não há zoom de câmera e o campo "parado" diz que fica parado. Sem zoom, nada muda de tamanho.`);
+  }
+  if (zoom != null && grows.length && grows.every((g) => Math.abs(g - zoom) <= 0.5) && /\b(still|parad[oa])\b/i.test(par)) {
+    out.push(`Ok: o aumento de ${zoom}% vem do zoom da câmera; "fica parado" quer dizer que não muda de lugar no quadro.`);
+  }
+  return out;
+}
+/** Geometria: faixas de altura que se sobrepõem (ex.: sol a 68% com 18% de diâmetro e horizonte a 75%). */
+export function checkGeometry(f) {
+  const out = [];
+  const suj = tidy(f?.sujeito), cen = tidy(f?.cenario), sec = tidy(f?.secundarios);
+  const all = `${cen} ${sec}`;
+  const centro = suj.match(/at\s+(\d+(?:[.,]\d+)?)\s*%\s*of the (?:frame )?height|a\s+(\d+(?:[.,]\d+)?)\s*%\s*da altura/i);
+  const diam = suj.match(/(\d+(?:[.,]\d+)?)\s*%\s*of the (?:frame )?height in diameter|diâmetro de\s+(\d+(?:[.,]\d+)?)\s*%|(\d+(?:[.,]\d+)?)\s*%\s*da altura (?:do quadro )?de diâmetro/i);
+  if (!centro || !diam) return out;
+  const c = num(centro[1] ?? centro[2]), d = num(diam[1] ?? diam[2] ?? diam[3]);
+  const top = c - d / 2, bot = c + d / 2;
+  const hz = all.match(/horizon(?:te)?(?: line)?[^.%]{0,30}?(\d+(?:[.,]\d+)?)\s*%/i);
+  if (hz) {
+    const h = num(hz[1]);
+    const acima = /(just )?above the horizon|acima (da linha )?do horizonte/i.test(suj);
+    if (acima && bot > h) out.push(`Geometria: o sujeito vai de ${top}% a ${bot}% da altura, mas o horizonte está a ${h}%: ele não fica "acima do horizonte" (passa ${Math.round((bot - h) * 10) / 10} pontos).`);
+    else if (top < h && bot > h && !acima) out.push(`Geometria: o sujeito (${top}%–${bot}% da altura) cruza a linha do horizonte (${h}%). Confirme se é isso mesmo.`);
+  }
+  for (const m of all.matchAll(/from\s+(\d+(?:[.,]\d+)?)\s*%\s*to\s+(\d+(?:[.,]\d+)?)\s*%\s*of the height|de\s+(\d+(?:[.,]\d+)?)\s*%\s*a\s+(\d+(?:[.,]\d+)?)\s*%\s*da altura/gi)) {
+    const a = num(m[1] ?? m[3]), b = num(m[2] ?? m[4]);
+    if (top < b && bot > a) out.push(`Geometria: o sujeito (${top}%–${bot}% da altura) se sobrepõe à faixa de ${a}%–${b}% descrita nos outros elementos. Confirme qual fica na frente.`);
+  }
+  return out;
+}
+
 /** Prompt completo de IMAGEM (texto corrido, sem rótulos e sem continuidade ou instruções de vídeo). */
 export function buildImagePrompt(f, { lang = "en", estilo = "", aspect = "16:9" } = {}) {
   const res = aspect === "16:9" ? "1920×1080" : "1080×1920";
   const en = lang === "en";
+  // formato só é acrescentado se o estilo (Bíblia) ainda não disser a proporção
+  const temFormato = /\b(16:9|9:16)\b/.test(estilo || "");
+  const fmt = temFormato ? "" : (en ? ` Format ${aspect}, ${res}.` : ` Formato ${aspect}, ${res}.`);
   const p1 = en
-    ? `${sentence(estilo || "Style defined by the Visual Bible")} Format ${aspect}, ${res}.`
-    : `${sentence(estilo || "Estilo definido pela Bíblia Visual")} Formato ${aspect}, ${res}.`;
+    ? `${sentence(estilo || "Style defined by the Visual Bible")}${fmt}`
+    : `${sentence(estilo || "Estilo definido pela Bíblia Visual")}${fmt}`;
   const [secs, ausentes] = splitNotPresent(f?.secundarios);
   const p2 = [sentence(f?.cenario), sentence(f?.sujeito), sentence(secs)].filter(Boolean).join(" ");
   const p3 = [sentence(f?.luz_cor), sentence(imageCamera(f?.camera))].filter(Boolean).join(" ");
@@ -197,7 +244,8 @@ export function sceneDetailEditor(env, s, { est, approved, saveScenes, msg, copy
       h("div", { class: "ai-actions" }, big(() => img, "Copiar prompt completo da IMAGEM"), copyBtn(() => buildImagePrompt(fPt, { lang: "pt", estilo, aspect }), "versão em PT")),
       h("div", { class: "card-label" }, `Prompt completo do VÍDEO (EN, ${dur} s, sem áudio)`), quadro(vid), counter(vid),
       h("div", { class: "ai-actions" }, big(() => vid, "Copiar prompt completo do VÍDEO"), copyBtn(() => buildVideoPrompt(fPt, { lang: "pt", dur, aspect }), "versão em PT")),
-      parts.observacao ? h("div", { class: "pd-gate small text-warn" }, `Aviso da IA (a descrição visual não foi alterada): ${parts.observacao}`) : "");
+      parts.observacao ? h("div", { class: "pd-gate small text-warn" }, `Aviso da IA (a descrição visual não foi alterada): ${parts.observacao}`) : "",
+      ...[...checkGeometry(fEn), ...checkVideo(fEn)].map((t) => h("div", { class: `pd-gate small ${t.startsWith("Ok:") ? "text-ok" : "text-warn"}` }, `${t.startsWith("Ok:") ? "✓" : "⚠"} ${t} `, h("span", { class: "who who-code" }, "Código"))));
   };
   const tabPt = h("button", { class: "btn-ghost bd-copy", type: "button" }, "PT");
   const tabEn = h("button", { class: "btn-ghost bd-copy", type: "button" }, "EN");
