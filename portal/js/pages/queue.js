@@ -67,7 +67,17 @@ export async function renderQueue(main) {
       const list = byQ[q.id] || [];
       const last = list[list.length - 1];
       const at = (d) => list.find((s) => s.day >= d && s.day <= d + 2)?.views;
+      // "Remover do acompanhamento": só muda para cancelado (nada é apagado; as leituras ficam no banco)
+      const stop = h("button", { class: "btn-ghost bd-copy", type: "button" }, "Remover do acompanhamento");
+      let armed = false;
+      stop.addEventListener("click", async () => {
+        if (!armed) { armed = true; stop.textContent = "Confirmar: parar de acompanhar"; say(m, "O coletor deixa de ler este vídeo; as leituras já feitas continuam guardadas."); return; }
+        stop.disabled = true;
+        const { error: e } = await supabase.from("post_queue").update({ status: "cancelado" }).eq("id", q.id);
+        if (e) { say(m, e.message, true); stop.disabled = false; } else reload();
+      });
       return h("div", { class: "card" }, head, warn,
+        h("div", { class: "ai-actions" }, stop), m,
         h("p", { class: "small" }, h("a", { href: q.post_url, target: "_blank", rel: "noopener" }, q.post_url), ` · postado ${fmtDateTime(q.posted_at)} · acompanhando até ${fmtDateTime(q.track_until)}`),
         h("p", { class: "small" }, "Views ", who("code"), ` agora: ${last ? fmtInt(last.views) : "— (o coletor lê às 09h e 21h)"} · dia 1: ${fmtInt(at(1))} · dia 7: ${fmtInt(at(7))} · dia 30: ${fmtInt(at(30))}`),
         sparkline(list), open);
