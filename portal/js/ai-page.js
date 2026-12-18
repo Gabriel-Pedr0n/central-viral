@@ -1,6 +1,6 @@
 // Estrutura comum das telas de IA (Caçar Tema, Dobra de Nicho).
 import { supabase } from "./supabase.js";
-import { h, fill, fmtUsd, fmtInt, fmtDateTime } from "./dom.js";
+import { h, fill, fmtUsd, fmtInt, fmtDateTime, detalhes } from "./dom.js";
 import { callAI, lastResult } from "./ai.js";
 import { createNichePicker } from "./niche-picker.js";
 
@@ -11,13 +11,13 @@ import { createNichePicker } from "./niche-picker.js";
  */
 export function renderAIPage(main, cfg) {
   const pickerBox = h("div", { class: "nf-controls" });
-  const runBtn = h("button", { class: "btn-gold ai-run", type: "button" }, cfg.buttonLabel);
+  const runBtn = h("button", { class: "btn-gold btn-primary ai-run", type: "button" }, cfg.buttonLabel);
   const status = h("div", { class: "ai-status muted small" });
   const meta = h("div", { class: "ai-meta" });
   const out = h("div", { class: "ai-output" });
 
   fill(main,
-    h("div", { class: "nf-summary muted" }, cfg.intro),
+    detalhes("Como funciona", h("div", { class: "nf-summary muted" }, cfg.intro)),
     pickerBox,
     h("div", { class: "ai-actions" }, runBtn,
       h("span", { class: "muted small" },
