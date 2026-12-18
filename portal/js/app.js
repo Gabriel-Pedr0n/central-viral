@@ -2,7 +2,7 @@ import { supabase } from "./supabase.js";
 import { AREAS, FOOTER, NAV, GROUPS, findSection } from "./sections.js";
 import { startEngineWatch, onEngineChange, recheckEngine } from "./engine.js";
 import { CONFIG } from "../config.js";
-import { h, fill, $, fmtUsd } from "./dom.js";
+import { h, fill, $, fmtUsd, detalhes } from "./dom.js";
 import { renderNicheFinder, renderRecentes } from "./pages/niche-finder.js";
 import { renderLab } from "./pages/lab.js";
 import { renderViralVideos } from "./pages/viral-videos.js";
@@ -243,26 +243,28 @@ function renderHome(main) {
     h("div", { class: "card-label" }, "IA este mês"),
     h("div", { class: "card-value muted" }, "…"));
 
-  fill(main, 
-    h("div", { class: "grid" },
-      h("div", { class: "card" },
-        h("div", { class: "card-label" }, "Conta"),
-        h("div", { class: "card-value small" }, profile?.display_name || "—"),
-        h("div", { class: "muted" }, session.user.email),
-        h("span", { class: `pill ${profile?.role === "admin" ? "gold" : ""}` },
-          profile?.role === "admin" ? "admin" : "membro")),
-      quotaCard,
-      aiCard,
-      engineCard,
-      h("div", { class: "card" },
-        h("div", { class: "card-label" }, "Status do projeto"),
-        h("div", { class: "card-value small" }, "Fase 5 · Fórmulas"),
-        h("p", { class: "muted" },
-          "Coleta 2x por dia (09h e 21h). Veja ",
-          h("a", { href: "#/niche-finder", class: "link-gold" }, "Niche Finder"), ", ",
-          h("a", { href: "#/videos-virais", class: "link-gold" }, "Vídeos Virais"), " e ",
-          h("a", { href: "#/ideias-salvas", class: "link-gold" }, "Ideias Salvas"), "."))),
-  );
+  // botão principal: continuar a produção mais recente (sem produção: criar)
+  const cont = h("a", { class: "btn-gold btn-primary", href: "#/producao" }, "Criar produção →");
+  supabase.from("productions").select("id,title").order("updated_at", { ascending: false }).limit(1)
+    .then(({ data }) => { const p = data?.[0]; if (p) { cont.href = `#/producao?id=${p.id}`; cont.textContent = `Continuar produção: ${p.title || "#" + p.id} →`; } });
+  fill(main,
+    h("div", { class: "ai-actions" }, cont),
+    h("div", { class: "grid" }, quotaCard, aiCard, engineCard),
+    detalhes("Conta e status do projeto",
+      h("div", { class: "grid" },
+        h("div", { class: "card" },
+          h("div", { class: "card-label" }, "Conta"),
+          h("div", { class: "card-value small" }, profile?.display_name || "—"),
+          h("div", { class: "muted" }, session.user.email),
+          h("span", { class: `pill ${profile?.role === "admin" ? "gold" : ""}` },
+            profile?.role === "admin" ? "admin" : "membro")),
+        h("div", { class: "card" },
+          h("div", { class: "card-label" }, "Status do projeto"),
+          h("p", { class: "muted" },
+            "Coleta 2x por dia (09h e 21h). Veja ",
+            h("a", { href: "#/niche-finder", class: "link-gold" }, "Niche Finder"), ", ",
+            h("a", { href: "#/videos-virais", class: "link-gold" }, "Vídeos Virais"), " e ",
+            h("a", { href: "#/ideias-salvas", class: "link-gold" }, "Ideias Salvas"), ".")))));
   fillEngineCard();
   loadQuota(quotaCard);
   loadAiCard(aiCard);
