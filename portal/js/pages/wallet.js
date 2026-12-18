@@ -1,7 +1,7 @@
 // Carteira: chaves (sim/não), gasto do mês, tetos, preços editáveis e gasto por produção/canal.
 // Também exporta a trava usada antes de qualquer chamada paga (estimativa → confirmação → registro no servidor).
 import { supabase } from "../supabase.js";
-import { h, fill, fmtUsd, fmtInt } from "../dom.js";
+import { h, fill, fmtUsd, fmtInt, detalhes } from "../dom.js";
 import { engineOnline, engineRequest } from "../engine.js";
 
 // Conexões de IA: o padrão é manual. Ligar um provedor só mostra os botões "Gerar com API" nas cenas;
@@ -184,9 +184,9 @@ export async function renderWallet(main, ctx) {
         })() : h("p", { class: "small" }, p.off ? "" : "Ligado (núcleo da Central)."),
         h("p", { class: "small" }, `Gasto no mês: ${fmtUsd(provSpent(p.id))}`),
         p.cats.filter((c) => LIMIT_KEYS[c] && (p.id !== "google" || c !== "texto")).map(limitRow),
-        h("details", { class: "ai-why" }, h("summary", {}, "Preços usados na estimativa"), priceTable(p)));
+        detalhes("Preços usados na estimativa (com fonte e data)", priceTable(p)));
     })),
-    h("div", { class: "card settings-card" },
+    detalhes("Histórico: gasto por produção e por canal", h("div", { class: "card settings-card" },
       h("div", { class: "card-label" }, "Gasto por produção"),
       (prods || []).length
         ? h("ul", { class: "ai-list small" }, prods.map((p) => h("li", {}, h("a", { href: `#/producao?id=${p.production_id}`, class: "link-gold" }, p.title),
@@ -196,5 +196,5 @@ export async function renderWallet(main, ctx) {
       h("div", { class: "card-label" }, "Gasto por canal"),
       (chans || []).length
         ? h("ul", { class: "ai-list small" }, chans.map((c) => h("li", {}, `${c.name}: ${fmtUsd(Number(c.cost_usd))} em ${fmtInt(c.productions)} produções`)))
-        : h("p", { class: "small muted" }, "Nenhum canal cadastrado.")));
+        : h("p", { class: "small muted" }, "Nenhum canal cadastrado."))));
 }
