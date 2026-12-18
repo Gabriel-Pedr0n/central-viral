@@ -1,7 +1,7 @@
 // Fase 5B.2: Biblioteca de Conhecimento. O livro e o texto ficam só no motor local; aqui só aparecem metadados, partes
 // com estimativa de custo e os princípios (palavras próprias) para você aprovar antes de entrarem nos especialistas.
 import { supabase } from "../supabase.js";
-import { h, fill, fmtUsd } from "../dom.js";
+import { h, fill, fmtUsd, detalhes } from "../dom.js";
 import { engineRequest, engineOnline } from "../engine.js";
 import { confirmCost, walletCheck } from "./wallet.js";
 
@@ -29,7 +29,7 @@ export async function renderLibrary(main) {
   const um = msgBox();
   const file = h("input", { type: "file", accept: ".pdf,.epub,.txt" });
   const title = h("input", { class: "nf-search", placeholder: "Título (opcional)", maxlength: 300 });
-  const send = h("button", { class: "btn-gold", type: "button" }, "Enviar ao motor (sem custo)");
+  const send = h("button", { class: "btn-gold btn-primary", type: "button" }, "Enviar ao motor (sem custo)");
   send.addEventListener("click", async () => {
     const f = file.files?.[0];
     if (!f) { say(um, "escolha um arquivo PDF, EPUB ou TXT", true); return; }
@@ -121,7 +121,7 @@ export async function renderLibrary(main) {
     all && all.addEventListener("click", () => setStatus(pendT.map((x) => x.id), "aprovado").catch((e) => say(tm, e.message, true)));
     return h("div", { class: "card" },
       h("div", { class: "bd-section-head" }, h("strong", {}, TEMA[t]), h("span", { class: "small muted" }, `${list.filter((x) => x.status === "aprovado").length} aprovados · ${pendT.length} pendentes`), all || ""),
-      h("ul", { class: "lib-list" }, list.map((x) => {
+      ...(() => { const item = (x) => {
         const ok = h("button", { class: "btn-ghost bd-copy", type: "button" }, "Aprovar");
         const no = h("button", { class: "btn-ghost bd-copy", type: "button" }, "Rejeitar");
         ok.addEventListener("click", () => setStatus([x.id], "aprovado").catch((e) => say(tm, e.message, true)));
@@ -131,7 +131,11 @@ export async function renderLibrary(main) {
           h("span", { class: "muted" }, `[${TIPO[x.kind] || x.kind}] `), x.text,
           h("div", { class: "small muted" }, `livro: ${book?.title ?? "?"}${book && !book.enabled ? " (desligado)" : ""} · parte ${x.part} · ${x.status}`),
           x.status === "pendente" ? h("div", { class: "ai-actions" }, ok, no) : "");
-      })), tm);
+      };
+      // pendentes à vista; aprovados em "Detalhes"
+      const aprov = list.filter((x) => x.status === "aprovado");
+      return [pendT.length ? h("ul", { class: "lib-list" }, pendT.map(item)) : "",
+        aprov.length ? detalhes(`Aprovados (${aprov.length})`, h("ul", { class: "lib-list" }, aprov.map(item))) : ""]; })(), tm);
   }).filter(Boolean);
 
   // andamento: enquanto alguma parte estiver extraindo, confere a cada 4 s (sem recarregar a página)
