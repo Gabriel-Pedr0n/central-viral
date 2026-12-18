@@ -106,7 +106,7 @@ async function load() {
 function createSection() {
   const text = h("textarea", { class: "si-note fm-create", rows: 4, maxlength: 3000,
     placeholder: "Descreva o canal (formato, tema, duração, estilo) ou cole o link de um canal/vídeo de referência do YouTube" });
-  const btn = h("button", { class: "btn-gold", type: "button" }, "Criar fórmula");
+  const btn = h("button", { class: "btn-gold btn-primary", type: "button" }, "Criar fórmula");
   const note = h("span", { class: "muted small" });
   const out = h("div");
 
