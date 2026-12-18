@@ -39,3 +39,7 @@ portal/_teste/
 
 # Modelos locais (faster-whisper)
 engine/models/
+
+# chaves privadas age (nunca no Git)
+*.key
+AGE-SECRET-KEY*

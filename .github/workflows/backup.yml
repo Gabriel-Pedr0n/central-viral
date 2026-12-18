@@ -1,0 +1,218 @@
+# Backup diário do banco (Supabase Postgres 17) → artefatos criptografados com age (nenhum segredo no Git).
+# - 03:00 de Brasília (06:00 UTC), todo dia: "essencial" (seus dados, 90 dias) e "completo" (tudo, 30 dias).
+# - Domingos: teste de restauração num Postgres 17 temporário e vazio; compara contagens com o banco de verdade.
+# - Rodar à mão: Actions → "Backup do banco" → Run workflow (opção de rodar também o teste).
+# Secrets necessários (você cria; nada disso entra no Git):
+#   SUPABASE_DB_URL  string do Session pooler (porta 5432) com a senha
+#   AGE_TEST_KEY     chave PRIVADA só do teste (a sua chave privada nunca vai para o GitHub)
+# Chaves PÚBLICAS (podem ficar no Git): backup/recipients.txt (a sua e a do teste).
+name: Backup do banco
+
+on:
+  # agendamento DESLIGADO até o teste manual passar; para ligar, tire o # das 2 linhas abaixo
+  # schedule:
+  #   - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      testar_restauracao:
+        description: "Rodar também o teste de restauração"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+env:
+  ESSENCIAL: >-
+    productions production_facts production_people production_sources my_channels formulas breakdowns dna_sheets
+    visual_bibles saved_ideas channel_favorites expert_reviews jobs post_queue post_snapshots topics video_topics
+    oracle_scores oracle_opportunities oracle_predictions api_prices ai_usage ai_results settings rpm_estimates
+    knowledge_books knowledge_principles profiles video_jobs
+  CONTAGEM: >-
+    productions my_channels post_queue post_snapshots topics video_topics oracle_scores api_prices ai_usage settings
+    knowledge_books knowledge_principles visual_bibles formulas expert_reviews videos channels
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      essencial: ${{ steps.nomes.outputs.essencial }}
+      completo: ${{ steps.nomes.outputs.completo }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Conferir Secret
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then echo "::error::Falta o Secret SUPABASE_DB_URL (string do Session pooler)"; exit 1; fi
+          test -s backup/recipients.txt || { echo "::error::Falta backup/recipients.txt com as chaves públicas age"; exit 1; }
+
+      - name: Instalar pg_dump 17 (igual ao Postgres do Supabase) e age
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17 age
+          /usr/lib/postgresql/17/bin/pg_dump --version
+
+      - name: Nomes dos arquivos
+        id: nomes
+        run: |
+          d=$(date -u +%Y-%m-%d)
+          echo "essencial=backup-essencial-$d" >> "$GITHUB_OUTPUT"
+          echo "completo=backup-completo-$d" >> "$GITHUB_OUTPUT"
+
+      - name: Dump essencial (seus dados) e completo
+        env:
+          DB: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          PGDUMP=/usr/lib/postgresql/17/bin/pg_dump
+          mkdir -p out
+          T=""; for t in $ESSENCIAL; do T="$T -t public.$t"; done
+          $PGDUMP "$DB" --no-owner --no-privileges $T | gzip -9 > out/essencial.sql.gz
+          # usuários: só id, e-mail e data (sem senha), para religar o user_id numa restauração
+          psql "$DB" -v ON_ERROR_STOP=1 -c "\copy (select id, email, created_at from auth.users) to 'out/usuarios.csv' csv header"
+          gzip -9 out/usuarios.csv
+          $PGDUMP "$DB" --no-owner --no-privileges -n public | gzip -9 > out/completo.sql.gz
+          ls -l out
+
+      - name: Contagens (só números, nenhum dado)
+        env:
+          DB: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          q="select json_object_agg(t, n) from ("
+          sep=""
+          for t in $CONTAGEM; do q="$q $sep select '$t' t, (select count(*) from public.$t) n"; sep="union all"; done
+          q="$q ) x"
+          psql "$DB" -At -c "$q" > out/contagens.json
+          cat out/contagens.json
+
+      - name: Criptografar (age, duas chaves públicas) e apagar os arquivos abertos
+        run: |
+          set -euo pipefail
+          for f in essencial.sql.gz usuarios.csv.gz completo.sql.gz; do
+            age -R backup/recipients.txt -o "out/$f.age" "out/$f"
+            shred -u "out/$f"
+          done
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.nomes.outputs.essencial }}
+          path: |
+            out/essencial.sql.gz.age
+            out/usuarios.csv.gz.age
+            out/contagens.json
+          retention-days: 90
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.nomes.outputs.completo }}
+          path: out/completo.sql.gz.age
+          retention-days: 30
+
+      - name: Registrar em backup_runs (se a tabela existir)
+        if: always()
+        env:
+          DB: ${{ secrets.SUPABASE_DB_URL }}
+          OK: ${{ job.status == 'success' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "$DB" ] || exit 0
+          ess=$(stat -c %s out/essencial.sql.gz.age 2>/dev/null || echo 0)
+          comp=$(stat -c %s out/completo.sql.gz.age 2>/dev/null || echo 0)
+          counts=$(cat out/contagens.json 2>/dev/null || echo '{}')
+          psql "$DB" -v ok="$OK" -v ess="$ess" -v comp="$comp" -v counts="$counts" -v url="$RUN_URL" \
+            -v a1="${{ steps.nomes.outputs.essencial }}" -v a2="${{ steps.nomes.outputs.completo }}" <<'SQL' || echo "backup_runs ainda não existe"
+          insert into public.backup_runs (kind, ok, finished_at, size_bytes, table_counts, artifact, run_url)
+          values ('essencial', :'ok'::boolean, now(), :'ess'::bigint, :'counts'::jsonb, :'a1', :'url'),
+                 ('completo',  :'ok'::boolean, now(), :'comp'::bigint, :'counts'::jsonb, :'a2', :'url');
+          SQL
+
+  teste_restauracao:
+    needs: backup
+    if: github.event_name == 'schedule' || inputs.testar_restauracao
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      pg:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: teste
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Só aos domingos (ou quando pedido à mão)
+        id: dia
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$(date -u +%u)" = "7" ]; then echo "rodar=1" >> "$GITHUB_OUTPUT"; else echo "rodar=0" >> "$GITHUB_OUTPUT"; fi
+      - name: Instalar psql 17 e age
+        if: steps.dia.outputs.rodar == '1'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17 age
+      - uses: actions/download-artifact@v4
+        if: steps.dia.outputs.rodar == '1'
+        with:
+          name: ${{ needs.backup.outputs.completo }}
+          path: in
+      - name: Restaurar no Postgres temporário (o banco de verdade não é tocado)
+        if: steps.dia.outputs.rodar == '1'
+        env:
+          AGE_TEST_KEY: ${{ secrets.AGE_TEST_KEY }}
+          TEST: postgresql://postgres:teste@localhost:5432/postgres
+        run: |
+          set -euo pipefail
+          [ -n "$AGE_TEST_KEY" ] || { echo "::error::Falta o Secret AGE_TEST_KEY"; exit 1; }
+          printf '%s\n' "$AGE_TEST_KEY" > k.txt
+          age -d -i k.txt -o in/completo.sql.gz in/completo.sql.gz.age
+          shred -u k.txt
+          # o banco vazio precisa do que o Supabase já tem: papéis, esquema auth e funções usadas nas regras
+          psql "$TEST" -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon; create role authenticated; create role service_role;
+          create schema auth; create schema private; create schema extensions;
+          create table auth.users (id uuid primary key, email text, created_at timestamptz);
+          create function auth.uid() returns uuid language sql as 'select null::uuid';
+          create function auth.role() returns text language sql as 'select null::text';
+          create function private.is_admin() returns boolean language sql as 'select false';
+          SQL
+          gunzip -c in/completo.sql.gz | psql "$TEST" -q -v ON_ERROR_STOP=0 2> erros.txt || true
+          echo "Avisos da restauração: $(grep -c ERROR erros.txt || true) (mostrando os 20 primeiros, sem dados):"
+          grep ERROR erros.txt | cut -c1-200 | head -20 || true
+          shred -u in/completo.sql.gz
+      - name: Comparar contagens (temporário × banco de verdade)
+        if: steps.dia.outputs.rodar == '1'
+        env:
+          DB: ${{ secrets.SUPABASE_DB_URL }}
+          TEST: postgresql://postgres:teste@localhost:5432/postgres
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          falhas=""; json="{"; sep=""
+          for t in $CONTAGEM; do
+            a=$(psql "$DB" -At -c "select count(*) from public.$t")
+            b=$(psql "$TEST" -At -c "select count(*) from public.$t" 2>/dev/null || echo 0)
+            echo "$t: banco=$a restaurado=$b"
+            json="$json$sep\"$t\":[$a,$b]"; sep=","
+            # o banco de verdade pode ter crescido depois do dump (coleta); só falha se o restaurado tiver MENOS que 99%
+            if [ "$b" -lt $(( a * 99 / 100 )) ]; then falhas="$falhas $t"; fi
+          done
+          json="$json}"
+          ok=true; msg="ok"; [ -n "$falhas" ] && { ok=false; msg="faltaram linhas em:$falhas"; }
+          echo "Resultado: $msg"
+          psql "$DB" -v ok="$ok" -v counts="$json" -v msg="$msg" -v url="$RUN_URL" <<'SQL' || echo "backup_runs ainda não existe"
+          insert into public.backup_runs (kind, ok, finished_at, table_counts, run_url, message)
+          values ('teste_restauracao', :'ok'::boolean, now(), :'counts'::jsonb, :'url', :'msg');
+          SQL
+          [ "$ok" = true ]
