@@ -2,7 +2,7 @@
 // O id do YouTube é validado por código (UC + 22 caracteres); de um endereço /channel/UC… o id é extraído.
 // Números públicos vêm do que o coletor já guarda (channel_metrics, videos); o coletor passa a acompanhar os canais com id.
 import { supabase } from "../supabase.js";
-import { h, fill, fmtInt, fmtDateTime } from "../dom.js";
+import { h, fill, fmtInt, fmtDateTime, detalhes } from "../dom.js";
 
 const who = (k) => h("span", { class: `who who-${k}` }, { code: "Código", ai: "IA", you: "Você" }[k]);
 const msgBox = () => h("div", { class: "ai-status small" });
@@ -117,7 +117,7 @@ export async function renderChannels(main) {
         if (e || !data?.length) say(m, e?.message || "não gravou", true); else reload();
       });
     }
-    const plano = c.plan && h("details", { class: "ai-why" }, h("summary", {}, "Plano de canal (somente leitura) ", who("ai")),
+    const plano = c.plan && detalhes("Plano de canal (somente leitura, IA)",
       h("pre", { class: "bd-pre small" }, JSON.stringify(c.plan, null, 2).slice(0, 6000)));
     return h("section", { class: "card bd-section" },
       h("div", { class: "bd-section-head" }, h("strong", {}, c.name), h("span", { class: `small ${c.status === "ativo" ? "text-ok" : "muted"}` }, STATUS[c.status] || c.status)),
@@ -131,13 +131,13 @@ export async function renderChannels(main) {
       c.yt_channel_id ? (mt
         ? h("div", { class: "small" }, "Números públicos ", who("code"), `: ${fmtInt(mt.subscriber_count)} inscritos · ${fmtInt(mt.video_count)} vídeos · mediana ${med[c.yt_channel_id] != null ? fmtInt(Math.round(med[c.yt_channel_id])) : "—"} views · último envio ${fmtDateTime(mt.last_upload_at)}`)
         : h("div", { class: "small muted" }, "Números públicos: aparecem depois da próxima coleta (09h ou 21h).")) : "",
-      last.length ? h("ul", { class: "ai-list small" }, last.map((v) => h("li", {}, h("a", { href: `https://www.youtube.com/watch?v=${v.id}`, target: "_blank", rel: "noopener" }, v.title), ` · ${fmtInt(v.view_count)} views · ${fmtDateTime(v.published_at)}`))) : "",
+      last.length ? detalhes(`Últimos ${last.length} vídeos do canal`, h("ul", { class: "ai-list small" }, last.map((v) => h("li", {}, h("a", { href: `https://www.youtube.com/watch?v=${v.id}`, target: "_blank", rel: "noopener" }, v.title), ` · ${fmtInt(v.view_count)} views · ${fmtDateTime(v.published_at)}`)))) : "",
       plano || "",
       h("div", { class: "ai-actions" }, edit, arch), editBox, m);
   };
 
   const novoBox = h("div", {});
-  const novo = h("button", { class: "btn-gold", type: "button" }, "Novo canal");
+  const novo = h("button", { class: "btn-gold btn-primary", type: "button" }, "Novo canal");
   novo.addEventListener("click", () => { fill(novoBox, form()); novo.disabled = true; });
   fill(main,
     h("section", { class: "card bd-section" },
