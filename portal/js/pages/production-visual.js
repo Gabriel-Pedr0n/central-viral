@@ -7,6 +7,7 @@ import { animarBox } from "./video-ia.js";
 
 export const MODES = { imagens: "Imagens", animacao: "Animação 100% vídeo", misto: "Misto" };
 const DEFAULT_WPM = 140;
+const FRAMINGS = { normal: "zoom lento", zoom_in: "zoom in", zoom_out: "zoom out", pan_esquerda: "pan ←", pan_direita: "pan →", detalhe: "detalhe" };
 const who = (k) => h("span", { class: `who who-${k}` }, { code: "Código", ai: "IA", you: "Você" }[k]);
 const ASPECT = 9 / 16;
 
@@ -269,6 +270,28 @@ function sceneRow(env, s, mode, wpm, styleTa, approved) {
     clipOpts = h("div", { class: "small pd-warn" }, `Imagem ${m.w}×${m.h}: será recortada no centro.`);
   }
 
+  // reaproveitar imagem de outra cena e enquadramento (vinham da lista antiga "Prompts das cenas")
+  const reuseSel = h("select", { "aria-label": `Imagem da cena ${s.idx + 1}`, disabled: approved },
+    h("option", { value: "" }, "Imagem nova"),
+    pr.scenes.filter((x) => x.idx !== s.idx).map((x) => h("option", { value: x.idx }, `Reaproveitar a imagem da cena ${x.idx + 1}`)));
+  reuseSel.value = s.reuse_of != null ? String(s.reuse_of) : "";
+  const frameSel = h("select", { "aria-label": `Enquadramento da cena ${s.idx + 1}`, disabled: approved }, Object.entries(FRAMINGS).map(([k, l]) => h("option", { value: k }, l)));
+  frameSel.value = s.framing || "normal";
+  const saveOpt = async () => {
+    try { await saveScenes(pr.id, { [s.idx]: { reuse_of: reuseSel.value === "" ? null : Number(reuseSel.value), framing: frameSel.value } }); env.reload(); }
+    catch (e) { msg.className = "ai-status small text-bad"; msg.textContent = e.message; }
+  };
+  reuseSel.addEventListener("change", saveOpt); frameSel.addEventListener("change", saveOpt);
+  const attachArea = h("div", { class: "pd-attach-area" },
+    h("div", { class: "card-label" }, `Imagem da cena ${s.idx + 1}`),
+    h("div", { class: "nf-filters small" }, reuseSel, " Movimento no motor: ", frameSel),
+    s.reuse_of != null ? h("div", { class: "small muted" }, `↺ esta cena usa a imagem da cena ${Number(s.reuse_of) + 1} (com o enquadramento escolhido)`) : "",
+    !approved && s.reuse_of == null && h("div", { class: "pd-attach" }, drop, input, remove),
+    !approved && s.reuse_of == null && paste && h("div", { class: "nf-filters small" }, paste),
+    !approved && mode !== "animacao" && s.reuse_of == null && googleBlock(pr, s),
+    clipOpts,
+    !approved && s.reuse_of == null && h("details", { class: "ai-why" }, h("summary", {}, "Buscar automático (Pixabay, Wikimedia, Openverse, Internet Archive, LoC)"), env.searchRow(pr, s)));
+
   // descrição visual (PT, sua) + prompt detalhado em campos (PT/EN) montado por código; qualquer API usa o texto final
   const imgPt = h("textarea", { class: "si-note small", rows: 2, maxlength: 2000, "aria-label": `Descrição visual da cena ${s.idx + 1}`, disabled: approved });
   imgPt.value = s.visual_pt || "";
@@ -278,7 +301,7 @@ function sceneRow(env, s, mode, wpm, styleTa, approved) {
   });
   const promptBlock = h("div", { class: "pd-prompt-box" },
     h("div", { class: "card-label" }, "Descrição visual da cena (PT, assunto da imagem)"), imgPt,
-    sceneDetailEditor(env, s, { est, approved, saveScenes, msg, copyBtn }),
+    sceneDetailEditor(env, s, { est, approved, saveScenes, msg, copyBtn, between: attachArea }),
     mode !== "imagens" ? h("details", { class: "ai-why" }, h("summary", {}, "Ficha de animação"), h("pre", { class: "bd-pre" }, sceneSheet(s, wpm, styleTa.value)), copyBtn(() => sceneSheet(s, wpm, styleTa.value), "Copiar ficha")) : "");
 
   return h("div", { class: `pd-scene ${m?.path ? "" : "pd-missing"}`, id: `cena-${s.idx}` },
@@ -289,12 +312,8 @@ function sceneRow(env, s, mode, wpm, styleTa, approved) {
         m?.source_type === "web" ? h("span", { class: "text-warn" }, " · da web, licença não conferida") : ""),
       h("div", { class: "small" }, `“${s.frase}”`),
       promptBlock,
-      !approved && h("div", { class: "pd-attach" }, drop, input, remove),
-      !approved && mode !== "animacao" && s.reuse_of == null && googleBlock(pr, s),
-      !approved && paste && h("div", { class: "nf-filters small" }, paste),
-      clipOpts, env.sceneExtra?.(s, approved), msg,
-      animarBox(env, s, { mode, est, approved, saveScenes }),
-      !approved && h("details", { class: "ai-why" }, h("summary", {}, "Buscar automático (Pixabay, Wikimedia, Openverse, Internet Archive, LoC)"), env.searchRow(pr, s))));
+      env.sceneExtra?.(s, approved), msg,
+      animarBox(env, s, { mode, est, approved, saveScenes })));
 }
 
 // ---------- Subir em lote ----------

@@ -50,7 +50,7 @@ export function animarBox(env, s, { mode, est, approved, saveScenes }) {
     const msg = h("div", { class: "ai-status small" });
     const preview = h("pre", { class: "bd-pre small" });
     const PRECO = 0.04;   // MiniMax-H3-Lite 768P (api_prices); a função confere o preço e o teto de novo
-    const text = () => buildVideoPrompt(partsOf(s).en, { lang: "en", dur: Number(dur.value), aspect: vertical ? "9:16" : "16:9" });
+    const text = () => buildVideoPrompt(partsOf(s).en, { lang: "en", dur: Number(dur.value), aspect: vertical ? "9:16" : "16:9", cena: s.idx + 1 });
     const refresh = () => { const t = text(); preview.textContent = t; info.textContent = `${t.length} de 7.000 caracteres · ~US$ ${(PRECO * Number(dur.value)).toFixed(2).replace(".", ",")} (MiniMax-H3-Lite, 768P)`; };
     const info = h("div", { class: "small muted" });
     dur.addEventListener("change", refresh);

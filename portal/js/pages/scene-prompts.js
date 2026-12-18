@@ -123,10 +123,14 @@ export function buildImagePrompt(f, { lang = "en", estilo = "", aspect = "16:9" 
 }
 
 /** Prompt completo de VÍDEO (texto corrido): início → o que se move → o que fica parado → câmera → fim → não incluir. */
-export function buildVideoPrompt(f, { lang = "en", dur = 6, aspect = "16:9" } = {}) {
+export function buildVideoPrompt(f, { lang = "en", dur = 6, aspect = "16:9", cena = null } = {}) {
   const en = lang === "en";
+  // sempre começa referenciando a imagem anexada (no envio por API ela vai como primeiro quadro)
+  const ref = en
+    ? `Attached image: the Scene ${cena ?? "N"} image I generated for this video. Use the attached image as the exact first frame and visual reference. Keep its composition, colors, style, characters and positions identical, and animate only what is described below.`
+    : `Imagem anexada: a imagem da cena ${cena ?? "N"} que gerei para este vídeo. Use a imagem anexada como o primeiro quadro exato e como referência visual. Mantenha composição, cores, estilo, personagens e posições idênticos e anime só o que está descrito abaixo.`;
   const head = en ? `${dur}-second clip, ${aspect}, no audio.` : `Clipe de ${dur} segundos, ${aspect}, sem áudio.`;
-  const p1 = [head, sentence(f?.estado_inicial)].filter(Boolean).join(" ");
+  const p1 = [ref, head, sentence(f?.estado_inicial)].filter(Boolean).join(" ");
   const passos = Array.isArray(f?.passos) ? f.passos.filter((p) => filled(p?.texto)) : passosParse(f?.passos);
   let mov = "";
   if (passos.length) {
@@ -198,7 +202,7 @@ export function detalharTodas(env, { saveScenes, est }) {
 }
 
 /** Editor da cena: campos PT/EN, completude, texto final com contador e Copiar, "Detalhar esta cena" e "Detalhar mais". */
-export function sceneDetailEditor(env, s, { est, approved, saveScenes, msg, copyBtn }) {
+export function sceneDetailEditor(env, s, { est, approved, saveScenes, msg, copyBtn, between = null }) {
   const pr = env.pr;
   const aspect = pr.format === "shorts" ? "9:16" : "16:9";
   const estilo = pr.style_block || "";
@@ -235,15 +239,23 @@ export function sceneDetailEditor(env, s, { est, approved, saveScenes, msg, copy
     const miss = missingFields(fEn);
     status.className = `small ${miss.length ? "text-warn" : "text-ok"}`;
     status.textContent = miss.length ? `faltam (EN): ${miss.join(", ")}` : "todos os campos preenchidos (EN)";
-    const img = buildImagePrompt(fEn, { lang: "en", estilo, aspect });
-    const vid = buildVideoPrompt(fEn, { lang: "en", dur, aspect });
+    const n = s.idx + 1;
+    // produções antigas (#1, #8…) sem campos detalhados: mostra o prompt antigo (prompt_en) em vez de um texto vazio
+    const legado = miss.length === ALL_FIELDS.length && s.prompt_en;
+    const img = legado ? tidy(s.prompt_en) : buildImagePrompt(fEn, { lang: "en", estilo, aspect });
+    const vid = buildVideoPrompt(fEn, { lang: "en", dur, aspect, cena: n });
     const quadro = (t) => h("div", { class: "pd-prompt-final", tabindex: 0 }, t);
     const big = (fn, label) => { const b = copyBtn(fn, label); b.className = "btn-gold"; return b; };
     fill(finalBox,
-      h("div", { class: "card-label" }, "Prompt completo da IMAGEM (EN) — é exatamente o que vai para a API"), quadro(img), counter(img),
-      h("div", { class: "ai-actions" }, big(() => img, "Copiar prompt completo da IMAGEM"), copyBtn(() => buildImagePrompt(fPt, { lang: "pt", estilo, aspect }), "versão em PT")),
-      h("div", { class: "card-label" }, `Prompt completo do VÍDEO (EN, ${dur} s, sem áudio)`), quadro(vid), counter(vid),
-      h("div", { class: "ai-actions" }, big(() => vid, "Copiar prompt completo do VÍDEO"), copyBtn(() => buildVideoPrompt(fPt, { lang: "pt", dur, aspect }), "versão em PT")),
+      h("div", { class: "card-label" }, `1 · Prompt completo da IMAGEM da cena ${n} (EN) — é exatamente o que vai para a API`),
+      legado ? h("div", { class: "small muted" }, "Prompt antigo desta cena (sem campos detalhados). Use “Detalhar esta cena” para o formato novo.") : "",
+      quadro(img), counter(img),
+      h("div", { class: "ai-actions" }, big(() => img, "Copiar prompt completo da IMAGEM"), legado ? "" : copyBtn(() => buildImagePrompt(fPt, { lang: "pt", estilo, aspect }), "versão em PT")),
+      between ? h("div", { class: "card-label" }, `2 · Anexe aqui a imagem gerada`) : "", between || "",
+      h("div", { class: "card-label" }, `3 · Prompt completo do VÍDEO da cena ${n} (EN, ${dur} s, sem áudio)`), quadro(vid), counter(vid),
+      h("div", { class: "ai-actions" }, big(() => vid, "Copiar prompt completo do VÍDEO"),
+        h("span", { class: "small text-warn" }, `Anexe a imagem da cena ${n} junto com este prompt na IA de vídeo`),
+        copyBtn(() => buildVideoPrompt(fPt, { lang: "pt", dur, aspect, cena: n }), "versão em PT")),
       parts.observacao ? h("div", { class: "pd-gate small text-warn" }, `Aviso da IA (a descrição visual não foi alterada): ${parts.observacao}`) : "",
       ...[...checkGeometry(fEn), ...checkVideo(fEn)].map((t) => h("div", { class: `pd-gate small ${t.startsWith("Ok:") ? "text-ok" : "text-warn"}` }, `${t.startsWith("Ok:") ? "✓" : "⚠"} ${t} `, h("span", { class: "who who-code" }, "Código"))));
   };

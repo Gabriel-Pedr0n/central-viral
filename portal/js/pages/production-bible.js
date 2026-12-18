@@ -129,7 +129,10 @@ export async function stageBible(env) {
     outline, bibleView, h("div", { class: "ai-actions" }, mkBible), m);
 
   if (!bible || !scenes.length) return [bibleCard];
-  return [bibleCard, promptsCard(env, bible), thumbsCard(env, bible)];
+  // o bloco antigo "Prompts das cenas" (gerar prompts ~US$ 0,05 e a lista com upload/reaproveitar/enquadramento) saiu da tela:
+  // cada cena da etapa Visual agora tem imagem → anexo → vídeo num lugar só, e o "Detalhar" novo substitui o gerador.
+  // promptsCard continua no arquivo (dados e funções das produções antigas não mudam).
+  return [bibleCard, thumbsCard(env, bible)];
 }
 
 function editBible(bible, env) {
