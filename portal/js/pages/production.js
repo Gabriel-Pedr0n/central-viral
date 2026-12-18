@@ -1,6 +1,6 @@
 // Produção de Shorts 9:16: ideia salva + fórmula → roteiro → visual → aprovar → narração (upload/provisória/ElevenLabs) → montagem → publicação.
 import { supabase } from "../supabase.js";
-import { h, fill, fmtUsd, fmtInt, timeAgo } from "../dom.js";
+import { h, fill, fmtUsd, fmtInt, timeAgo, detalhes } from "../dom.js";
 import { engineRequest, onEngineChange } from "../engine.js";
 import { callAIPayload } from "../ai.js";
 import { approvalGate, MODES, stageVisual as stageVisualNew } from "./production-visual.js";
@@ -201,11 +201,13 @@ async function renderDetail(main, pid) {
     nextStepBar(pr, st),
     h("div", { class: "card pd-head" },
       h("h2", { class: "bd-title" }, pr.title, pr.documental ? h("span", { class: "pd-doc-badge small" }, " · Documental com fontes") : ""),
-      h("div", { class: "muted small" }, `Fórmula: ${formula?.name || "—"} · Canal: ${channel?.name || "—"} · IA ${fmtUsd(Number(pr.ai_cost_usd))} · `,
-        `duração ${dur.real ? "" : "estimada ~"}${Math.round(dur.s)}s · narração: ${NARRATION_MODES[pr.narration_mode] || "Upload de áudio"}`,
-        useEleven ? ` · ${fmtInt(pr.tts_chars)} caracteres ElevenLabs` : "",
-        pr.narration?.provisional ? h("strong", { class: "text-bad" }, " · VOZ PROVISÓRIA, NÃO PUBLICAR") : ""),
-      h("div", { class: "pd-stages" }, STAGES.map(([k, l]) => h("span", { class: "small" }, `${l} `, statusPill(st[k])))),
+      // avisos que importam ficam sempre à vista; o resto vai para "Detalhes"
+      pr.narration?.provisional ? h("div", { class: "small text-bad" }, "⚠ VOZ PROVISÓRIA, NÃO PUBLICAR") : "",
+      detalhes("Detalhes da produção",
+        h("div", { class: "muted small" }, `Fórmula: ${formula?.name || "—"} · Canal: ${channel?.name || "—"} · IA ${fmtUsd(Number(pr.ai_cost_usd))} · `,
+          `duração ${dur.real ? "" : "estimada ~"}${Math.round(dur.s)}s · narração: ${NARRATION_MODES[pr.narration_mode] || "Upload de áudio"}`,
+          useEleven ? ` · ${fmtInt(pr.tts_chars)} caracteres ElevenLabs` : ""),
+        h("div", { class: "pd-stages" }, STAGES.map(([k, l]) => h("span", { class: "small" }, `${l} `, statusPill(st[k]))))),
       !online && h("div", { class: "small text-bad" }, "Motor desconectado: narração, busca de mídia, montagem e thumb precisam do engine\\run.ps1.")),
     sections);
   if (Object.values(st).includes("gerando") || pr.preview?.status === "gerando") {

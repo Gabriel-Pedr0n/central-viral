@@ -1,7 +1,7 @@
 // Estúdio Visual (Fase 3): Bíblia Visual, prompts de todas as cenas, reaproveitamento de imagens, contador e 3 thumbs.
 // Foco: vídeo longo 16:9 (50–75 cenas). Upload manual é o padrão; bancos livres em segundo; OpenAI/Gemini só com chave.
 import { supabase } from "../supabase.js";
-import { h, fill, fmtUsd } from "../dom.js";
+import { h, fill, fmtUsd, detalhes } from "../dom.js";
 import { callAIPayload } from "../ai.js";
 
 const PROVIDERS = {
@@ -126,7 +126,10 @@ export async function stageBible(env) {
   const bibleCard = h("section", { class: "card bd-section pd-stage" },
     h("div", { class: "bd-section-head" }, h("h2", { class: "ai-group-title" }, "Bíblia Visual ", who("ai"), " ", who("you")),
       h("span", { class: "small muted" }, longo ? "vídeo longo · 16:9 (1920×1080)" : "Short · 9:16")),
-    outline, bibleView, h("div", { class: "ai-actions" }, mkBible), m);
+    outline,
+    bible ? h("div", { class: "small" }, h("strong", {}, bible.name || "Bíblia Visual"), h("span", { class: "muted" }, ` · ${bible.style?.tecnica || ""}`.slice(0, 160))) : "",
+    bibleView ? detalhes("Estilo completo, personagens, locais e editor da Bíblia", bibleView) : "",
+    h("div", { class: "ai-actions" }, mkBible), m);
 
   if (!bible || !scenes.length) return [bibleCard];
   // o bloco antigo "Prompts das cenas" (gerar prompts ~US$ 0,05 e a lista com upload/reaproveitar/enquadramento) saiu da tela:

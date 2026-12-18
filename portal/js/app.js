@@ -177,7 +177,9 @@ $("#engine-badge").addEventListener("click", recheckEngine);
 // Se a tela não marcar o seu, o primeiro .btn-gold visível e habilitado vira o principal.
 function enforcePrimary() {
   const main = document.getElementById("content");
-  if (!main || !document.documentElement.classList.contains("neo")) return;
+  if (!main) return;
+  // tema clássico: os "Detalhes" do redesign ficam abertos (visual antigo, nada escondido)
+  if (!document.documentElement.classList.contains("neo")) { main.querySelectorAll("details.neo-details:not([open])").forEach((d) => { d.open = true; }); return; }
   const prims = [...main.querySelectorAll(".btn-primary")];
   prims.slice(1).forEach((b) => b.classList.remove("btn-primary"));
   if (prims.length) return;

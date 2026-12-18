@@ -1,7 +1,7 @@
 // Fase 5B.1: Painel de Especialistas. A IA analisa (6 papéis, critérios fixos); o código guarda, mostra a diferença
 // e aplica a correção que VOCÊ escolher (cena, título, thumb, descrição, tags, capítulo), mantendo o Checador em dia.
 import { supabase } from "../supabase.js";
-import { h, fmtUsd } from "../dom.js";
+import { h, fmtUsd, detalhes } from "../dom.js";
 import { callAIPayload } from "../ai.js";
 import { confirmCost } from "./wallet.js";
 
@@ -170,5 +170,5 @@ export async function stageEspecialistas(env) {
     h("div", { class: "bd-section-head" }, h("h2", { class: "ai-group-title" }, "Painel de Especialistas ", who("ai"), " ", who("you"), " ", who("code")),
       h("span", { class: "small muted" }, "notas da IA pelos critérios de cada papel; nenhum número de desempenho é inventado")),
     h("div", { class: "ai-actions" }, full), m,
-    h("div", { class: "ex-grid" }, cards));
+    detalhes(`Pareceres dos especialistas (${cards.length})`, h("div", { class: "ex-grid" }, cards)));
 }

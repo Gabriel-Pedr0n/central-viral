@@ -1,7 +1,7 @@
 // Fase 5A: Checador de Fatos (IA marca, você resolve, código trava), Selo de Originalidade (nota calculada no banco,
 // parecer da IA) e "Pronto para postar" (downloads só com o Selo aprovado; lembrete de conteúdo sintético).
 import { supabase } from "../supabase.js";
-import { h } from "../dom.js";
+import { h, detalhes } from "../dom.js";
 import { callAIPayload } from "../ai.js";
 import { engineDownload } from "../engine.js";
 import { addToQueue } from "./queue.js";
@@ -162,7 +162,7 @@ export function stageChecador(env) {
     h("p", { class: "small muted" }, "A IA marca o que precisa de fonte e diz onde conferir; ela não confirma fatos. Você anexa a fonte, reescreve ou remove. Números, datas e pessoas reais têm risco mínimo médio e nunca entram no lote."),
     stale ? h("div", { class: "pd-gate small text-bad" }, "O roteiro mudou depois do Checador: rode de novo para o Selo aceitar.") : "",
     h("div", { class: "ai-actions" }, run, loteBtn || ""), m,
-    rows.length ? groupByChapter(pr, fc.items, rows, picks, save) : "");
+    rows.length ? detalhes(`Lista de afirmações (${fc.items.length}, ${pend} pendentes)`, groupByChapter(pr, fc.items, rows, picks, save)) : "");
 }
 
 /** Selo + "Pronto para postar". */
@@ -225,11 +225,14 @@ export async function stageSelo(env) {
     status,
     (seal.avisos || []).length ? h("div", { class: "pd-gate small text-warn" }, "⚠ ", seal.avisos.join(" · "), " (Checador não obrigatório nesta produção)") : "",
     seal.web_sem_licenca > 0 ? h("div", { class: "pd-gate small text-warn" }, `⚠ ${seal.web_sem_licenca} ${seal.web_sem_licenca === 1 ? "imagem da web" : "imagens da web"} sem licença conferida (não trava o Selo)`) : "",
-    h("ul", { class: "ai-list small" }, (seal.itens || []).map((it) => h("li", {},
-      h("strong", { class: it.aviso ? "text-warn" : it.ok ? "text-ok" : (it.bloqueia ? "text-bad" : "") }, `${it.aviso ? "⚠" : it.ok ? "✓" : "✗"} ${it.nome} (${it.peso})`), ` — ${it.detalhe}`,
-      !it.ok && it.bloqueia ? h("span", { class: "small text-bad" }, " · bloqueia") : ""))),
-    par ? h("div", { class: "card" }, h("div", { class: "card-label" }, "Parecer ", who("ai")), h("p", { class: "small" }, par)) : "",
-    h("div", { class: "ai-actions" }, parBtn), m,
+    // itens que bloqueiam ficam à vista; a lista completa e o parecer vão para "Detalhes"
+    ...(seal.itens || []).filter((it) => !it.ok && it.bloqueia).map((it) => h("div", { class: "pd-gate small text-bad" }, `✗ ${it.nome}: ${it.detalhe} · bloqueia`)),
+    detalhes("Itens do Selo e parecer da IA",
+      h("ul", { class: "ai-list small" }, (seal.itens || []).map((it) => h("li", {},
+        h("strong", { class: it.aviso ? "text-warn" : it.ok ? "text-ok" : (it.bloqueia ? "text-bad" : "") }, `${it.aviso ? "⚠" : it.ok ? "✓" : "✗"} ${it.nome} (${it.peso})`), ` — ${it.detalhe}`,
+        !it.ok && it.bloqueia ? h("span", { class: "small text-bad" }, " · bloqueia") : ""))),
+      par ? h("div", { class: "card" }, h("div", { class: "card-label" }, "Parecer ", who("ai")), h("p", { class: "small" }, par)) : "",
+      h("div", { class: "ai-actions" }, parBtn)), m,
     h("div", { class: "card-label" }, "Pronto para postar"),
     h("label", { class: "small" }, synth, " Marcar “conteúdo alterado ou sintético” no YouTube Studio",
       h("span", { class: "muted" }, synthDefault ? " (marcado por padrão: há cenas de IA realistas)" : seal.cenas_ia > 0 ? " (cenas de IA em estilo ilustrado)" : " (sem cenas de IA)")),

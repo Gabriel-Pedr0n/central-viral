@@ -1,7 +1,7 @@
 // Vídeo longo 16:9 (foco principal): roteiro em capítulos (estrutura → capítulo a capítulo, mantendo as cenas),
 // checagem de retenção (código), capítulos na descrição, pontos de anúncio (mid-roll) e pacote de publicação do longo.
 import { supabase } from "../supabase.js";
-import { h, fill, fmtUsd } from "../dom.js";
+import { h, fill, fmtUsd, detalhes } from "../dom.js";
 import { callAIPayload } from "../ai.js";
 
 const WPM = 140;
@@ -155,11 +155,13 @@ export function stageRoteiroLongo(env) {
     h("div", { class: "bd-section-head" }, h("h2", { class: "ai-group-title" }, "1 · Roteiro em capítulos ", who("ai"), " ", who("you")),
       h("span", { class: "small muted" }, `${scenes.length} cenas · ${total} palavras · ~${mmss(total / wpm * 60)} de fala`)),
     h("div", { class: "card-label" }, "Abertura (cold open, 0–30 s): escolha uma"), openings,
-    h("div", { class: "card-label" }, "Capítulos e ganchos de retenção"), capsList,
-    h("p", { class: "small" }, h("em", {}, "CTA do meio: "), est.cta_meio, h("br"), h("em", {}, "CTA do fim: "), est.cta_fim),
     warn,
-    h("div", { class: `pd-gate ${checks.length ? "" : "ok"} small` }, h("strong", {}, "Checagem de retenção "), who("code"), " ",
-      checks.length ? h("ul", { class: "ai-list" }, checks.map((c) => h("li", {}, c))) : "✓ todo capítulo tem gancho de saída e paga o anterior."),
+    // avisos da checagem ficam à vista; a lista de capítulos, os CTAs e o "tudo certo" vão para "Detalhes"
+    checks.length ? h("div", { class: "pd-gate small text-warn" }, h("strong", {}, "⚠ Checagem de retenção "), who("code"), " ", h("ul", { class: "ai-list" }, checks.map((c) => h("li", {}, c)))) : "",
+    detalhes(`Capítulos (${est.capitulos.length}), CTAs e checagem de retenção`,
+      h("div", { class: "card-label" }, "Capítulos e ganchos de retenção"), capsList,
+      h("p", { class: "small" }, h("em", {}, "CTA do meio: "), est.cta_meio, h("br"), h("em", {}, "CTA do fim: "), est.cta_fim),
+      checks.length ? "" : h("div", { class: "pd-gate ok small" }, h("strong", {}, "Checagem de retenção "), who("code"), " ✓ todo capítulo tem gancho de saída e paga o anterior.")),
     h("div", { class: "ai-actions" }, genEst, approve, writeAll, approveScript), m);
 }
 
@@ -197,15 +199,18 @@ export function publicacaoLonga(env) {
     blocked,
     seal && !seal.erro && seal.checador_obrigatorio === false && (seal.avisos || []).length
       ? h("div", { class: "pd-gate small text-warn" }, h("strong", {}, "Publicado sem checagem de fatos: "), seal.avisos.join(" · ")) : null,
-    h("div", { class: "card-label" }, "Capítulos (vão na descrição) ", who("code")),
-    h("pre", { class: "bd-pre" }, ch.text), copyBtn("Copiar capítulos", () => ch.text),
-    ch.issues.length ? h("div", { class: "small text-bad" }, ch.issues.join("; ")) : h("div", { class: "small text-ok" }, "✓ dentro das regras do YouTube (00:00, 3+ capítulos, cada um ≥ 10 s)"),
-    h("div", { class: "card-label" }, "Pontos sugeridos de anúncio (mid-roll) ", who("code")),
-    h("div", { class: "pd-gate small" },
-      h("strong", {}, "Lembrete para o YouTube Studio: "), "em Monetização → Intervalos de anúncio, desative a colocação automática (ou revise) e adicione os intervalos nos fins de capítulo: ",
-      h("strong", {}, ch.midrolls.map(mmss).join(" · ") || "—"),
-      ch.total < 480 ? h("div", { class: "text-bad" }, `O vídeo tem ~${mmss(ch.total)}; anúncios no meio só valem a partir de 8 min.`) : null,
-      copyBtn("Copiar tempos", () => ch.midrolls.map(mmss).join("\n"))),
+    // avisos à vista; capítulos e anúncios (mid-roll) em "Detalhes"
+    ch.issues.length ? h("div", { class: "pd-gate small text-bad" }, `⚠ Capítulos: ${ch.issues.join("; ")}`) : "",
+    ch.total < 480 ? h("div", { class: "pd-gate small text-bad" }, `⚠ O vídeo tem ~${mmss(ch.total)}; anúncios no meio só valem a partir de 8 min.`) : "",
+    detalhes("Capítulos da descrição e pontos de anúncio (mid-roll)",
+      h("div", { class: "card-label" }, "Capítulos (vão na descrição) ", who("code")),
+      h("pre", { class: "bd-pre" }, ch.text), copyBtn("Copiar capítulos", () => ch.text),
+      ch.issues.length ? "" : h("div", { class: "small text-ok" }, "✓ dentro das regras do YouTube (00:00, 3+ capítulos, cada um ≥ 10 s)"),
+      h("div", { class: "card-label" }, "Pontos sugeridos de anúncio (mid-roll) ", who("code")),
+      h("div", { class: "pd-gate small" },
+        h("strong", {}, "Lembrete para o YouTube Studio: "), "em Monetização → Intervalos de anúncio, desative a colocação automática (ou revise) e adicione os intervalos nos fins de capítulo: ",
+        h("strong", {}, ch.midrolls.map(mmss).join(" · ") || "—"),
+        copyBtn("Copiar tempos", () => ch.midrolls.map(mmss).join("\n")))),
     h("div", { class: "ai-actions" }, gen), m,
     p.longo && [
       h("div", { class: "card-label" }, "3 títulos (até 100 caracteres)"),

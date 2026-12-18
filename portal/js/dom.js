@@ -114,3 +114,8 @@ export function fmtDuration(sec) {
   if (sec == null) return "—";
   return sec >= 60 ? `${Math.round(sec / 60)} min` : `${sec} s`;
 }
+
+/** Bloco recolhível "Detalhes" (redesign): o que sai da vista continua aqui, nada é removido. */
+export function detalhes(label, ...children) {
+  return h("details", { class: "neo-details ai-why" }, h("summary", {}, label || "Detalhes"), ...children);
+}

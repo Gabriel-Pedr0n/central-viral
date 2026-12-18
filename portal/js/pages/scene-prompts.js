@@ -3,7 +3,7 @@
 // "Detalhar" usa a Edge Function "cenas" (IA, Sonnet) e passa pela Carteira com estimativa por lote; quem confirma é você.
 // Nunca altera visual_pt.
 import { supabase } from "../supabase.js";
-import { h, fill } from "../dom.js";
+import { h, fill, detalhes } from "../dom.js";
 import { confirmCost } from "./wallet.js";
 import { ajustar, comparePanel, getPending, aspectWarning, EST_AJUSTE } from "./video-adjust.js";
 
@@ -235,6 +235,10 @@ export function sceneDetailEditor(env, s, { est, approved, saveScenes, msg, copy
   const counter = (txt) => h("div", { class: "small" }, `${txt.length} caracteres · `,
     PROMPT_LIMITS.map((l) => l.max == null ? h("span", { class: "muted" }, `${l.nome}: sem limite publicado `)
       : txt.length > l.max ? h("span", { class: "text-bad" }, `${l.nome}: passa de ${l.max} (não corto sozinho) `) : h("span", { class: "text-ok" }, `${l.nome}: ok (máx. ${l.max}) `)));
+  const overLimit = (txt) => {
+    const over = PROMPT_LIMITS.filter((l) => l.max != null && txt.length > l.max);
+    return over.length ? h("div", { class: "pd-gate small text-bad" }, `⚠ ${txt.length} caracteres: passa de ${over.map((l) => `${l.max} (${l.nome})`).join(" e ")}. Não corto sozinho.`) : "";
+  };
   const renderFinal = () => {
     const fEn = parts.en || {}; const fPt = parts.pt || {};
     const miss = missingFields(fEn);
@@ -276,18 +280,24 @@ export function sceneDetailEditor(env, s, { est, approved, saveScenes, msg, copy
           say("Sugestão pronta: confira e clique em Aplicar ou Descartar."); renderFinal();
         } catch (e) { say(e.message, true); b.disabled = false; }
       });
-      return h("div", {}, warnAspect ? h("div", { class: "pd-gate small text-warn" }, `⚠ ${warnAspect}`) : "", h("div", { class: "ai-actions" }, b));
+      // com imagem anexada o botão fica à vista (com o custo); sem imagem vai para "Detalhes"
+      return temImg && !approved
+        ? h("div", {}, warnAspect ? h("div", { class: "pd-gate small text-warn" }, `⚠ ${warnAspect}`) : "", h("div", { class: "ai-actions" }, b))
+        : detalhes("Ajustar o vídeo pela imagem (precisa da imagem anexada)", h("div", { class: "ai-actions" }, b));
     };
     fill(finalBox,
       h("div", { class: "card-label" }, `1 · Prompt completo da IMAGEM da cena ${n} (EN) — é exatamente o que vai para a API`),
       legado ? h("div", { class: "small muted" }, "Prompt antigo desta cena (sem campos detalhados). Use “Detalhar esta cena” para o formato novo.") : "",
-      quadro(img), counter(img),
-      h("div", { class: "ai-actions" }, big(() => img, "Copiar prompt completo da IMAGEM"), legado ? "" : copyBtn(() => buildImagePrompt(fPt, { lang: "pt", estilo, aspect }), "versão em PT")),
+      quadro(img), overLimit(img),
+      h("div", { class: "ai-actions" }, big(() => img, "Copiar prompt completo da IMAGEM")),
+      detalhes("Versão em PT e contador de caracteres (imagem)", counter(img),
+        legado ? "" : h("div", { class: "ai-actions" }, copyBtn(() => buildImagePrompt(fPt, { lang: "pt", estilo, aspect }), "Copiar versão em PT"))),
       between ? h("div", { class: "card-label" }, `2 · Anexe aqui a imagem gerada`) : "", between || "",
-      h("div", { class: "card-label" }, `3 · Prompt completo do VÍDEO da cena ${n} (EN, ${dur} s, sem áudio)`), quadro(vid), counter(vid),
+      h("div", { class: "card-label" }, `3 · Prompt completo do VÍDEO da cena ${n} (EN, ${dur} s, sem áudio)`), quadro(vid), overLimit(vid),
       h("div", { class: "ai-actions" }, big(() => vid, "Copiar prompt completo do VÍDEO"),
-        h("span", { class: "small text-warn" }, `Anexe a imagem da cena ${n} junto com este prompt na IA de vídeo`),
-        copyBtn(() => buildVideoPrompt(fPt, { lang: "pt", dur, aspect, cena: n }), "versão em PT")),
+        h("span", { class: "small text-warn" }, `Anexe a imagem da cena ${n} junto com este prompt na IA de vídeo`)),
+      detalhes("Versão em PT e contador de caracteres (vídeo)", counter(vid),
+        h("div", { class: "ai-actions" }, copyBtn(() => buildVideoPrompt(fPt, { lang: "pt", dur, aspect, cena: n }), "Copiar versão em PT"))),
       ajusteBox(img, vid, fEn),
       parts.observacao ? h("div", { class: "pd-gate small text-warn" }, `Aviso da IA (a descrição visual não foi alterada): ${parts.observacao}`) : "",
       ...[...checkGeometry(fEn), ...checkVideo(fEn)].map((t) => h("div", { class: `pd-gate small ${t.startsWith("Ok:") ? "text-ok" : "text-warn"}` }, `${t.startsWith("Ok:") ? "✓" : "⚠"} ${t} `, h("span", { class: "who who-code" }, "Código"))));
@@ -316,11 +326,14 @@ export function sceneDetailEditor(env, s, { est, approved, saveScenes, msg, copy
   });
 
   setLang("pt"); renderFinal();
+  const semCampos = missingFields(parts.en).length === ALL_FIELDS.length;
   const box = h("div", { class: "pd-prompts" },
-    status, finalBox,
-    h("details", { class: "ai-why" }, h("summary", {}, "Editar os campos (o prompt completo é montado a partir deles)"),
+    status,
+    !approved && semCampos ? h("div", { class: "ai-actions" }, one) : "",
+    finalBox,
+    detalhes("Editar os campos, Detalhar e Detalhar mais",
       h("div", { class: "ai-actions" }, h("span", { class: "small muted" }, "Editar campos em: "), tabPt, tabEn),
-      fieldsBox),
-    !approved && h("div", { class: "ai-actions" }, one, campoSel, more));
+      fieldsBox,
+      !approved && h("div", { class: "ai-actions" }, semCampos ? "" : one, campoSel, more)));
   return box;
 }

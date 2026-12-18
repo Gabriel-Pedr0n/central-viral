@@ -1,7 +1,7 @@
 // Etapa Visual da Produção: upload manual (Gemini / clipes próprios), prompts prontos, lote e portão de aprovação.
 import { supabase } from "../supabase.js";
-import { h, fill, fmtInt } from "../dom.js";
-import { googleBlock, googleList, wasSearched, fileFromPaste, fileFromUrl } from "./google-images.js";
+import { h, fill, fmtInt, detalhes } from "../dom.js";
+import { googleBlock, googleList, wasSearched, fileFromPaste, fileFromUrl, sceneQueries, googleImagesUrl, markSearched } from "./google-images.js";
 import { sceneDetailEditor, detalharTodas, partsOf, buildVideoPrompt, buildImagePrompt } from "./scene-prompts.js";
 import { ajustarTodas } from "./video-adjust.js";
 import { animarBox } from "./video-ia.js";
@@ -293,7 +293,13 @@ function sceneRow(env, s, mode, wpm, styleTa, approved) {
     s.reuse_of != null ? h("div", { class: "small muted" }, `↺ esta cena usa a imagem da cena ${Number(s.reuse_of) + 1} (com o enquadramento escolhido)`) : "",
     !approved && s.reuse_of == null && h("div", { class: "pd-attach" }, drop, input, remove),
     !approved && s.reuse_of == null && paste && h("div", { class: "nf-filters small" }, paste),
-    !approved && mode !== "animacao" && s.reuse_of == null && googleBlock(pr, s),
+    !approved && mode !== "animacao" && s.reuse_of == null && (() => {
+      // atalho visível ao lado do anexo; os campos de busca PT/EN ficam em "Detalhes"
+      const q = sceneQueries(s);
+      const go = h("button", { class: "btn-ghost bd-copy", type: "button", disabled: !q.pt }, "Buscar no Google Imagens");
+      go.addEventListener("click", () => { markSearched(pr.id, s.idx); window.open(googleImagesUrl(q.pt, pr.format === "shorts"), "_blank", "noopener"); });
+      return h("div", {}, h("div", { class: "ai-actions" }, go), detalhes("Buscas do Google Imagens (PT e EN, editáveis)", googleBlock(pr, s)));
+    })(),
     clipOpts,
     !approved && s.reuse_of == null && h("details", { class: "ai-why" }, h("summary", {}, "Buscar automático (Pixabay, Wikimedia, Openverse, Internet Archive, LoC)"), env.searchRow(pr, s)));
 
