@@ -486,10 +486,11 @@ function start(main, context) {
   els.more.addEventListener("click", () => load({ append: true }));
   renderControls();
   fill(main,
-    mode === "recentes" && h("div", { class: "nf-summary muted" },
-      "Canais criados há até 90 dias, com pelo menos 3 vídeos, que já fazem muitas views por dia. ",
-      "Selos: ", h("strong", {}, "Explodindo"), " (últimos dias ≥ 1,5× a média) e ", h("strong", {}, "⚠ Possível reaproveitamento"), " (só aviso). ",
-      h("span", { class: "who who-code" }, "Código")),
+    mode === "recentes" && detalhes("O que é e o que significam os selos",
+      h("div", { class: "nf-summary muted" },
+        "Canais criados há até 90 dias, com pelo menos 3 vídeos, que já fazem muitas views por dia. ",
+        "Selos: ", h("strong", {}, "Explodindo"), " (últimos dias ≥ 1,5× a média) e ", h("strong", {}, "⚠ Possível reaproveitamento"), " (só aviso). ",
+        h("span", { class: "who who-code" }, "Código"))),
     els.summary, els.controls, els.count, els.grid, els.more);
   loadSummary();
   load();
