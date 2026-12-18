@@ -161,11 +161,25 @@ $("#menu-toggle").addEventListener("click", () => document.body.classList.toggle
 $("#engine-badge").addEventListener("click", recheckEngine);
 
 // ---------- rotas ----------
+function neoToggle() {
+  const bar = document.querySelector(".topbar");
+  if (!bar || bar.querySelector(".neo-toggle")) return;
+  const cb = document.createElement("input"); cb.type = "checkbox";
+  try { cb.checked = localStorage.getItem("cv.tema") === "classico"; } catch { /* */ }
+  cb.addEventListener("change", () => { try { localStorage.setItem("cv.tema", cb.checked ? "classico" : "neo"); } catch { /* */ } route(); });
+  const lab = document.createElement("label"); lab.className = "neo-toggle"; lab.append(cb, " Tema clássico");
+  bar.insertBefore(lab, bar.querySelector("#engine-badge"));
+}
+
 function route() {
   if (!session) return;
   const [path, query = ""] = location.hash.replace(/^#\/?/, "").split("?");
   const params = new URLSearchParams(query);
   const section = findSection(path || "inicio") || findSection("inicio");
+  // Tema "Neo" (prévia): só no Início e nas produções; "Tema clássico" fica guardado neste navegador
+  let classico = false; try { classico = localStorage.getItem("cv.tema") === "classico"; } catch { /* sem storage */ }
+  document.documentElement.classList.toggle("neo", !classico && ["inicio", "producao"].includes(section.id));
+  neoToggle();
   if (section.area && section.area !== area) setArea(section.area);  // link direto troca a área sozinho
   document.querySelectorAll(".nav-item").forEach((a) =>
     a.classList.toggle("active", a.dataset.id === section.id));

@@ -198,6 +198,7 @@ async function renderDetail(main, pid) {
   ];
   fill(main,
     h("a", { class: "link-gold small bd-back", href: "#/producao" }, "← Produções"),
+    nextStepBar(pr, st),
     h("div", { class: "card pd-head" },
       h("h2", { class: "bd-title" }, pr.title, pr.documental ? h("span", { class: "pd-doc-badge small" }, " · Documental com fontes") : ""),
       h("div", { class: "muted small" }, `Fórmula: ${formula?.name || "—"} · Canal: ${channel?.name || "—"} · IA ${fmtUsd(Number(pr.ai_cost_usd))} · `,
@@ -516,4 +517,26 @@ export function renderProduction(main, context) {
     if (id > 0) renderDetail(main, id); else renderList(main);
   };
   route();
+}
+
+// ---------- barra de "próximo passo" (tema Neo): a próxima ação necessária + etapas em pontinhos ----------
+function nextStepBar(pr, st) {
+  const scenes = pr.scenes || [];
+  const faltam = scenes.filter((s) => s.reuse_of == null && !s.media?.path);
+  const primeira = faltam[0];
+  const go = (id) => (e) => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "center" }); };
+  let txt, label, href = "#", onclick = null;
+  if (st.roteiro !== "pronto") { txt = "Roteiro ainda não aprovado"; label = "Revisar o roteiro"; }
+  else if (faltam.length) { txt = `Faltam ${faltam.length} ${faltam.length === 1 ? "imagem" : "imagens"}`; label = "Anexar imagens"; onclick = go(`cena-${primeira.idx}`); }
+  else if (!pr.visual_approved_at) { txt = "Imagens prontas"; label = "Aprovar o visual"; }
+  else if (st.narracao !== "pronto") { txt = "Falta a narração"; label = "Enviar a narração"; }
+  else if (st.montagem !== "pronto") { txt = "Tudo pronto para montar"; label = "Montar o vídeo"; }
+  else { txt = "Vídeo montado"; label = "Ir para Publicar"; href = "#/publicar"; }
+  const dots = [["roteiro", "Roteiro"], ["visual", "Imagens"], ["narracao", "Narração"], ["montagem", "Montagem"], ["publicacao", "Publicação"]];
+  const btn = h("a", { class: "btn-gold", href }, `${label} →`);
+  if (onclick) btn.addEventListener("click", onclick);
+  return h("div", { class: "neo-next" },
+    h("div", {}, h("div", { class: "small muted" }, "Próximo passo"), h("strong", {}, txt)),
+    h("div", { class: "neo-steps" }, dots.map(([k, l]) => h("span", {}, h("span", { class: `neo-dot ${st[k] === "pronto" ? "ok" : st[k] === "gerando" ? "now" : ""}` }), l))),
+    btn);
 }

@@ -1,0 +1,109 @@
+/* =====================================================================
+   Tema "Neo" (prévia) — limpo, escuro, vidro e um toque de neon.
+   Ativo só quando <html> tem a classe .neo (o app liga nas telas da prévia).
+   Sistema de design num lugar só: mude as variáveis abaixo para ajustar tudo.
+   ===================================================================== */
+html.neo {
+  /* cores */
+  --neo-bg: #07090f;
+  --neo-bg-2: #0c1020;
+  --neo-glass: rgba(20, 26, 44, 0.62);          /* painel de vidro */
+  --neo-glass-solid: #141a2c;                   /* alternativa sem backdrop-filter */
+  --neo-line: rgba(120, 220, 255, 0.14);        /* borda fina tipo LED */
+  --neo-text: #e8edf7;
+  --neo-muted: #93a0b8;                         /* contraste AA sobre --neo-bg */
+  --neo-accent: #22d3ee;                        /* cor principal (ciano) */
+  --neo-accent-ink: #04212a;                    /* texto sobre o botão neon (AA) */
+  --neo-accent-2: #a78bfa;                      /* secundária (violeta), uso raro */
+  --neo-ok: #34d399; --neo-warn: #fbbf24; --neo-bad: #f87171;
+  /* forma e espaço */
+  --neo-radius: 16px; --neo-radius-sm: 10px;
+  --neo-gap: 20px; --neo-pad: 22px;
+  /* brilho */
+  --neo-glow: 0 0 0 1px var(--neo-line), 0 8px 30px rgba(0, 0, 0, .45);
+  --neo-glow-accent: 0 0 0 1px rgba(34, 211, 238, .55), 0 0 18px rgba(34, 211, 238, .28);
+  --neo-ease: cubic-bezier(.2, .8, .2, 1);
+
+  /* reaproveita os tokens antigos: o resto do CSS herda as cores novas */
+  --bg: var(--neo-bg); --bg-2: var(--neo-bg-2); --panel: var(--neo-glass-solid); --panel-2: #1a2136;
+  --line: var(--neo-line); --text: var(--neo-text); --muted: var(--neo-muted);
+  --gold: var(--neo-accent); --gold-2: #67e8f9; --gold-dim: rgba(34, 211, 238, .12);
+  --ok: var(--neo-ok); --bad: var(--neo-bad); --radius: var(--neo-radius);
+  --serif: "Inter", system-ui, sans-serif;
+}
+
+html.neo body {
+  background:
+    radial-gradient(1200px 600px at 85% -10%, rgba(34, 211, 238, .08), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgba(167, 139, 250, .06), transparent 60%),
+    var(--neo-bg);
+  letter-spacing: .005em;
+}
+html.neo h1, html.neo h2 { font-family: var(--serif); font-weight: 600; letter-spacing: .01em; }
+
+/* painéis de vidro */
+html.neo .card, html.neo .sidebar {
+  background: var(--neo-glass-solid);
+  border: 1px solid var(--neo-line);
+  border-radius: var(--neo-radius);
+  box-shadow: var(--neo-glow);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html.neo .card, html.neo .sidebar { background: var(--neo-glass); backdrop-filter: blur(14px) saturate(130%); -webkit-backdrop-filter: blur(14px) saturate(130%); }
+}
+html.neo .card { padding: var(--neo-pad); }
+html.neo .grid { gap: var(--neo-gap); }
+html.neo .card-label { color: var(--neo-muted); letter-spacing: .08em; font-size: 11px; }
+html.neo .card-value { color: var(--neo-text); font-weight: 600; }
+
+/* botões: UM principal neon cheio; secundários discretos */
+html.neo .btn-gold {
+  background: var(--neo-accent); color: var(--neo-accent-ink); border: 0; border-radius: 999px;
+  font-weight: 600; padding: 9px 18px; box-shadow: var(--neo-glow-accent);
+  transition: transform .15s var(--neo-ease), box-shadow .2s var(--neo-ease);
+}
+html.neo .btn-gold:hover { transform: translateY(-1px); box-shadow: 0 0 0 1px rgba(34,211,238,.7), 0 0 26px rgba(34,211,238,.4); }
+html.neo .btn-gold:disabled { background: #1f2a3d; color: var(--neo-muted); box-shadow: none; }
+html.neo .btn-ghost, html.neo .bd-copy {
+  background: transparent; color: var(--neo-text); border: 1px solid var(--neo-line); border-radius: 999px;
+  transition: border-color .15s var(--neo-ease), color .15s var(--neo-ease);
+}
+html.neo .btn-ghost:hover, html.neo .bd-copy:hover { border-color: rgba(34,211,238,.55); color: #fff; }
+html.neo .link-gold { color: var(--neo-accent); }
+
+/* estados: cor E ícone/texto (nunca só cor) */
+html.neo .text-ok { color: var(--neo-ok); } html.neo .text-bad { color: var(--neo-bad); } html.neo .text-warn { color: var(--neo-warn); }
+html.neo .pd-gate { border-radius: var(--neo-radius-sm); border: 1px solid var(--neo-line); background: rgba(12, 16, 32, .6); }
+html.neo .pd-gate.text-warn { border-color: rgba(251, 191, 36, .35); }
+
+/* pontinhos de status (LED) */
+html.neo .neo-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #3a4560; margin-right: 6px; vertical-align: middle; }
+html.neo .neo-dot.ok { background: var(--neo-ok); box-shadow: 0 0 8px rgba(52, 211, 153, .7); }
+html.neo .neo-dot.now { background: var(--neo-accent); box-shadow: 0 0 10px rgba(34, 211, 238, .8); }
+html.neo .neo-dot.warn { background: var(--neo-warn); box-shadow: 0 0 8px rgba(251, 191, 36, .6); }
+
+/* barra de "próximo passo" da produção */
+html.neo .neo-next {
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: space-between;
+  padding: 14px 18px; margin-bottom: var(--neo-gap); border-radius: var(--neo-radius);
+  border: 1px solid rgba(34, 211, 238, .35); background: rgba(8, 30, 40, .55); box-shadow: 0 0 22px rgba(34, 211, 238, .12);
+}
+html.neo .neo-next .neo-steps { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--neo-muted); }
+html.neo .neo-next strong { color: var(--neo-text); }
+html:not(.neo) .neo-next { display: none; }
+
+/* quadros de prompt e cenas mais leves */
+html.neo .pd-prompt-final { background: rgba(5, 8, 16, .7); border-color: var(--neo-line); border-radius: var(--neo-radius-sm); }
+html.neo .pd-scene { border-radius: var(--neo-radius); }
+html.neo details.ai-why > summary { color: var(--neo-muted); }
+
+/* interruptor de tema */
+.neo-toggle { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+
+/* movimento: curto e suave; respeita quem prefere menos movimento */
+html.neo .card { animation: neo-in .35s var(--neo-ease) both; }
+@keyframes neo-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  html.neo *, html.neo *::before, html.neo *::after { animation: none !important; transition: none !important; }
+}
+@media (max-width: 720px) { html.neo .card { padding: 16px; } }
