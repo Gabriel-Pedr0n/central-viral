@@ -678,3 +678,9 @@ a.vv-title:hover { color: var(--gold); }
 .pub-thumb img { width: 100%; display: block; border-radius: 4px; margin-bottom: 4px; }
 .pub-thumb.on { border-color: var(--gold, #C9A54C); }
 .pub-check label { cursor: pointer; }
+
+/* ajuste do vídeo pela imagem: antes/depois */
+.pd-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 720px) { .pd-diff { grid-template-columns: 1fr; } }
+.pd-diff del { background: rgba(224, 82, 82, .22); text-decoration: line-through; }
+.pd-diff ins { background: rgba(80, 200, 120, .22); text-decoration: none; }

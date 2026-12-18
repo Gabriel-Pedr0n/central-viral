@@ -2,7 +2,8 @@
 import { supabase } from "../supabase.js";
 import { h, fill, fmtInt } from "../dom.js";
 import { googleBlock, googleList, wasSearched, fileFromPaste, fileFromUrl } from "./google-images.js";
-import { sceneDetailEditor, detalharTodas } from "./scene-prompts.js";
+import { sceneDetailEditor, detalharTodas, partsOf, buildVideoPrompt, buildImagePrompt } from "./scene-prompts.js";
+import { ajustarTodas } from "./video-adjust.js";
 import { animarBox } from "./video-ia.js";
 
 export const MODES = { imagens: "Imagens", animacao: "Animação 100% vídeo", misto: "Misto" };
@@ -163,7 +164,11 @@ export function stageVisual(env) {
       saveDefault),
     !approved && batchUpload(env, mode, wpm),
     !approved && mode !== "animacao" && googleAll(pr),
-    !approved && detalharTodas(env, { saveScenes, est: (sc) => estSeconds(sc.frase, wpm) }));
+    !approved && detalharTodas(env, { saveScenes, est: (sc) => estSeconds(sc.frase, wpm) }),
+    !approved && ajustarTodas(env, {
+      est: (sc) => Math.max(4, Math.min(10, Math.round(estSeconds(sc.frase, wpm)))), partsOf,
+      build: (f, sc) => buildVideoPrompt(f, { lang: "en", dur: Math.max(4, Math.min(10, Math.round(estSeconds(sc.frase, wpm)))), aspect: pr.format === "shorts" ? "9:16" : "16:9", cena: sc.idx + 1 }),
+      buildImg: (sc) => buildImagePrompt(partsOf(sc).en || {}, { lang: "en", estilo: pr.style_block || "", aspect: pr.format === "shorts" ? "9:16" : "16:9" }) }));
 
   // ---- portão ----
   const uniq = scenes.filter((s) => s.reuse_of == null);

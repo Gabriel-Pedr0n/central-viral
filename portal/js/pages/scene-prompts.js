@@ -5,6 +5,7 @@
 import { supabase } from "../supabase.js";
 import { h, fill } from "../dom.js";
 import { confirmCost } from "./wallet.js";
+import { ajustar, comparePanel, getPending, aspectWarning, EST_AJUSTE } from "./video-adjust.js";
 
 // limites oficiais de caracteres do prompt (conferidos em 17/12/2026)
 export const PROMPT_LIMITS = [
@@ -246,6 +247,37 @@ export function sceneDetailEditor(env, s, { est, approved, saveScenes, msg, copy
     const vid = buildVideoPrompt(fEn, { lang: "en", dur, aspect, cena: n });
     const quadro = (t) => h("div", { class: "pd-prompt-final", tabindex: 0 }, t);
     const big = (fn, label) => { const b = copyBtn(fn, label); b.className = "btn-gold"; return b; };
+    // "Ajustar prompt de vídeo pela imagem": só com imagem anexada; IA com visão via Carteira; nada salvo até "Aplicar"
+    const ajusteBox = (imgTxt, vidTxt) => {
+      const temImg = s.media?.path && s.media.kind === "image";
+      const pend = getPending(pr.id, s.idx);
+      if (pend) {
+        return comparePanel(env, s, { pending: pend, current: parts, build: (f) => buildVideoPrompt(f, { lang: "en", dur, aspect, cena: n }),
+          onApply: async (novo) => {
+            try {
+              const cur = partsOf((await supabase.from("productions").select("scenes").eq("id", pr.id).single()).data.scenes[s.idx]);
+              const next = { ...cur, en: { ...cur.en, ...novo.en }, pt: { ...cur.pt, ...novo.pt }, fonte: "ajuste_imagem", at: new Date().toISOString() };
+              await saveScenes(pr.id, { [s.idx]: { prompt_parts: { ...(s.prompt_parts || {}), v2: next } } });
+              parts.en = next.en; parts.pt = next.pt; s.prompt_parts = { ...(s.prompt_parts || {}), v2: next };
+              say("prompt de vídeo ajustado ✓"); renderFinal();
+            } catch (e) { say(e.message, true); }
+          },
+          onDiscard: () => { say("sugestão descartada"); renderFinal(); } });
+      }
+      const warnAspect = temImg ? aspectWarning(s, pr.format === "shorts") : null;
+      const b = h("button", { class: "btn-ghost bd-copy", type: "button", disabled: approved || !temImg, title: temImg ? "" : "anexe a imagem da cena primeiro" },
+        `Ajustar prompt de vídeo pela imagem (IA ~US$ ${EST_AJUSTE.toFixed(2).replace(".", ",")})`);
+      b.addEventListener("click", async () => {
+        b.disabled = true;
+        try {
+          await confirmCost({ label: `IA · Ajustar o vídeo da cena ${n} pela imagem (Sonnet com imagem)`, category: "texto", estimateUsd: EST_AJUSTE, always: true });
+          say("Comparando a imagem com o prompt…");
+          await ajustar(env, s, { dur, promptImagem: imgTxt, promptVideo: vidTxt });
+          say("Sugestão pronta: confira e clique em Aplicar ou Descartar."); renderFinal();
+        } catch (e) { say(e.message, true); b.disabled = false; }
+      });
+      return h("div", {}, warnAspect ? h("div", { class: "pd-gate small text-warn" }, `⚠ ${warnAspect}`) : "", h("div", { class: "ai-actions" }, b));
+    };
     fill(finalBox,
       h("div", { class: "card-label" }, `1 · Prompt completo da IMAGEM da cena ${n} (EN) — é exatamente o que vai para a API`),
       legado ? h("div", { class: "small muted" }, "Prompt antigo desta cena (sem campos detalhados). Use “Detalhar esta cena” para o formato novo.") : "",
@@ -256,6 +288,7 @@ export function sceneDetailEditor(env, s, { est, approved, saveScenes, msg, copy
       h("div", { class: "ai-actions" }, big(() => vid, "Copiar prompt completo do VÍDEO"),
         h("span", { class: "small text-warn" }, `Anexe a imagem da cena ${n} junto com este prompt na IA de vídeo`),
         copyBtn(() => buildVideoPrompt(fPt, { lang: "pt", dur, aspect, cena: n }), "versão em PT")),
+      ajusteBox(img, vid, fEn),
       parts.observacao ? h("div", { class: "pd-gate small text-warn" }, `Aviso da IA (a descrição visual não foi alterada): ${parts.observacao}`) : "",
       ...[...checkGeometry(fEn), ...checkVideo(fEn)].map((t) => h("div", { class: `pd-gate small ${t.startsWith("Ok:") ? "text-ok" : "text-warn"}` }, `${t.startsWith("Ok:") ? "✓" : "⚠"} ${t} `, h("span", { class: "who who-code" }, "Código"))));
   };
