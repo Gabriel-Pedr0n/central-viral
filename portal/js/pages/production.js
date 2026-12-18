@@ -533,7 +533,7 @@ function nextStepBar(pr, st) {
   else if (st.montagem !== "pronto") { txt = "Tudo pronto para montar"; label = "Montar o vídeo"; }
   else { txt = "Vídeo montado"; label = "Ir para Publicar"; href = "#/publicar"; }
   const dots = [["roteiro", "Roteiro"], ["visual", "Imagens"], ["narracao", "Narração"], ["montagem", "Montagem"], ["publicacao", "Publicação"]];
-  const btn = h("a", { class: "btn-gold", href }, `${label} →`);
+  const btn = h("a", { class: "btn-gold btn-primary", href }, `${label} →`);
   if (onclick) btn.addEventListener("click", onclick);
   return h("div", { class: "neo-next" },
     h("div", {}, h("div", { class: "small muted" }, "Próximo passo"), h("strong", {}, txt)),

@@ -38,6 +38,15 @@ export const NAV = {
   ],
 };
 
+// Menu agrupado (tema Neo e clássico): Criar, Descobrir, Publicar, Sistema; "Em breve" fica recolhido.
+export const GROUPS = [
+  ["criar", "Criar", ["producao", "estudio-visual", "biblioteca", "formulas", "laboratorio-de-clonagem", "desmontar-video", "painel-de-especialistas"]],
+  ["descobrir", "Descobrir", ["niche-finder", "recentes-bombando", "videos-virais", "cacar-tema", "dobra-de-nicho", "calculadora-de-nicho", "oraculo", "ideias-salvas"]],
+  ["publicar", "Publicar", ["publicar", "fila-de-postagem", "mural-de-resultados", "meus-canais"]],
+  ["sistema", "Sistema", ["carteira", "configuracoes"]],
+  ["embreve", "Em breve", ["canais-derrubados", "estudio-de-video", "banco-de-imagens", "efeitos-sonoros", "plugins-skills", "links-uteis"]],
+];
+
 export const FOOTER = [
   { id: "plugins-skills", label: "Plugins/Skills", icon: "⬡" },
   { id: "links-uteis", label: "Links Úteis", icon: "⛓" },

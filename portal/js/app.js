@@ -1,5 +1,5 @@
 import { supabase } from "./supabase.js";
-import { AREAS, FOOTER, NAV, findSection } from "./sections.js";
+import { AREAS, FOOTER, NAV, GROUPS, findSection } from "./sections.js";
 import { startEngineWatch, onEngineChange, recheckEngine } from "./engine.js";
 import { CONFIG } from "../config.js";
 import { h, fill, $, fmtUsd } from "./dom.js";
@@ -122,6 +122,19 @@ function navItem(i) {
     i.phase ? h("span", { class: "nav-soon", title: `Chega na Fase ${i.phase}` }, `F${i.phase}`) : null);
 }
 
+function groupedNav() {
+  const byId = Object.fromEntries([...NAV.youtube, ...FOOTER].map((i) => [i.id, i]));
+  const used = new Set(GROUPS.flatMap(([, , ids]) => ids));
+  const sobra = [...NAV.youtube, ...FOOTER].filter((i) => i.id !== "inicio" && !used.has(i.id));   // nada some do menu
+  return h("div", { class: "nav-groups" },
+    h("div", { class: "nav-group" }, navItem(byId.inicio)),
+    GROUPS.map(([k, label, ids]) => {
+      const items = [...ids.map((id) => byId[id]).filter(Boolean), ...(k === "embreve" ? sobra : [])];
+      if (k === "embreve") return h("details", { class: "nav-group nav-soon-group" }, h("summary", { class: "nav-group-title" }, `${label} (${items.length})`), items.map(navItem));
+      return h("div", { class: "nav-group" }, h("div", { class: "nav-group-title" }, label), items.map(navItem));
+    }));
+}
+
 function renderNav() {
   const nav = $("#nav");
   const current = location.hash.replace(/^#\/?/, "").split("?")[0] || "inicio";
@@ -137,8 +150,7 @@ function renderNav() {
         });
         return b;
       })),
-    h("div", { class: "nav-group" }, NAV[area].map(navItem)),
-    h("div", { class: "nav-group nav-footer" }, FOOTER.map(navItem)));
+    area === "youtube" ? groupedNav() : [h("div", { class: "nav-group" }, NAV[area].map(navItem)), h("div", { class: "nav-group nav-footer" }, FOOTER.map(navItem))]);
   document.querySelectorAll(".nav-item").forEach((a) => a.classList.toggle("active", a.dataset.id === current));
 }
 
@@ -161,6 +173,21 @@ $("#menu-toggle").addEventListener("click", () => document.body.classList.toggle
 $("#engine-badge").addEventListener("click", recheckEngine);
 
 // ---------- rotas ----------
+// Regra do botão único (tema Neo): UM botão cheio por tela (.btn-primary); os outros .btn-gold viram contorno.
+// Se a tela não marcar o seu, o primeiro .btn-gold visível e habilitado vira o principal.
+function enforcePrimary() {
+  const main = document.getElementById("content");
+  if (!main || !document.documentElement.classList.contains("neo")) return;
+  const prims = [...main.querySelectorAll(".btn-primary")];
+  prims.slice(1).forEach((b) => b.classList.remove("btn-primary"));
+  if (prims.length) return;
+  const first = [...main.querySelectorAll(".btn-gold")].find((b) => !b.disabled && b.offsetParent !== null && !b.closest(".cost-modal"));
+  if (first) first.classList.add("btn-primary");
+}
+let primTimer = null;
+new MutationObserver(() => { clearTimeout(primTimer); primTimer = setTimeout(enforcePrimary, 60); })
+  .observe(document.getElementById("content"), { childList: true, subtree: true });
+
 function neoToggle() {
   const bar = document.querySelector(".topbar");
   if (!bar || bar.querySelector(".neo-toggle")) return;
@@ -178,7 +205,7 @@ function route() {
   const section = findSection(path || "inicio") || findSection("inicio");
   // Tema "Neo" (prévia): só no Início e nas produções; "Tema clássico" fica guardado neste navegador
   let classico = false; try { classico = localStorage.getItem("cv.tema") === "classico"; } catch { /* sem storage */ }
-  document.documentElement.classList.toggle("neo", !classico && ["inicio", "producao"].includes(section.id));
+  document.documentElement.classList.toggle("neo", !classico);
   neoToggle();
   if (section.area && section.area !== area) setArea(section.area);  // link direto troca a área sozinho
   document.querySelectorAll(".nav-item").forEach((a) =>

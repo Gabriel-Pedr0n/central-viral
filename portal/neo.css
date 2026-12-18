@@ -57,13 +57,22 @@ html.neo .card-label { color: var(--neo-muted); letter-spacing: .08em; font-size
 html.neo .card-value { color: var(--neo-text); font-weight: 600; }
 
 /* botões: UM principal neon cheio; secundários discretos */
+/* todos os .btn-gold viram contorno; só o .btn-primary fica cheio (um por tela) */
 html.neo .btn-gold {
+  background: transparent; color: var(--neo-accent); border: 1px solid rgba(34, 211, 238, .55); border-radius: 999px;
+  font-weight: 600; padding: 8px 16px; box-shadow: none;
+}
+html.neo .btn-gold:hover { background: rgba(34, 211, 238, .08); }
+html.neo .btn-gold:disabled { color: var(--neo-muted); border-color: var(--neo-line); background: transparent; }
+html.neo .btn-gold.btn-primary, html.neo .btn-primary {
   background: var(--neo-accent); color: var(--neo-accent-ink); border: 0; border-radius: 999px;
   font-weight: 600; padding: 9px 18px; box-shadow: var(--neo-glow-accent);
   transition: transform .15s var(--neo-ease), box-shadow .2s var(--neo-ease);
 }
-html.neo .btn-gold:hover { transform: translateY(-1px); box-shadow: 0 0 0 1px rgba(34,211,238,.7), 0 0 26px rgba(34,211,238,.4); }
-html.neo .btn-gold:disabled { background: #1f2a3d; color: var(--neo-muted); box-shadow: none; }
+html.neo .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 0 0 1px rgba(34,211,238,.7), 0 0 26px rgba(34,211,238,.4); }
+html.neo .btn-primary:disabled { background: #1f2a3d; color: var(--neo-muted); box-shadow: none; }
+/* a confirmação da Carteira mantém o botão cheio (é a ação do momento) */
+html.neo .cost-modal .btn-gold { background: var(--neo-accent); color: var(--neo-accent-ink); border: 0; }
 html.neo .btn-ghost, html.neo .bd-copy {
   background: transparent; color: var(--neo-text); border: 1px solid var(--neo-line); border-radius: 999px;
   transition: border-color .15s var(--neo-ease), color .15s var(--neo-ease);
@@ -107,3 +116,14 @@ html.neo .card { animation: neo-in .35s var(--neo-ease) both; }
   html.neo *, html.neo *::before, html.neo *::after { animation: none !important; transition: none !important; }
 }
 @media (max-width: 720px) { html.neo .card { padding: 16px; } }
+
+/* menu agrupado */
+.nav-group-title { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding: 12px 12px 4px; }
+.nav-soon-group > summary { cursor: pointer; list-style: none; }
+.nav-soon-group > summary::-webkit-details-marker { display: none; }
+.nav-soon-group > summary::before { content: "▸ "; }
+.nav-soon-group[open] > summary::before { content: "▾ "; }
+html.neo .nav-item.active { background: rgba(34, 211, 238, .10); color: #fff; box-shadow: inset 2px 0 0 var(--neo-accent); }
+/* "Detalhes" recolhíveis padrão */
+html.neo details.neo-details { border-top: 1px solid var(--neo-line); margin-top: 10px; padding-top: 6px; }
+html.neo details.neo-details > summary { cursor: pointer; color: var(--neo-muted); font-size: 13px; }
