@@ -1,7 +1,7 @@
 // Laboratório de Clonagem (Fase 2): Ficha DNA do vídeo e Plano de canal PT-BR.
 // Clonar = extrair o FORMATO e produzir algo original em PT-BR. Toda chamada paga passa pela Carteira.
 import { supabase } from "../supabase.js";
-import { h, fill, fmtCompact, fmtInt, fmtClock, fmtUsd, timeAgo } from "../dom.js";
+import { h, fill, fmtCompact, fmtInt, fmtClock, fmtUsd, timeAgo, detalhes } from "../dom.js";
 import { categoryLabel, flagImg } from "../labels.js";
 import { engineRequest } from "../engine.js";
 import { callAIPayload } from "../ai.js";
@@ -69,8 +69,8 @@ function metricsCard(mt) {
     ["Cena média", mt.duracao_media_cena_s != null ? `${mt.duracao_media_cena_s}s` : null], ["Cortes/min nos 30 s iniciais", mt.cortes_por_minuto_0_30s],
     ["Palavras/min", mt.palavras_por_minuto], ["Transcrição", mt.transcricao], ["Quadros analisados", mt.quadros_enviados],
   ].filter(([, v]) => v != null);
-  return h("div", { class: "card" }, h("div", { class: "card-label" }, "Medido pelo sistema ", who("code")),
-    h("div", { class: "ch-stats" }, items.map(([l, v]) => h("div", { class: "ch-stat" }, h("div", { class: "ch-stat-value" }, String(v)), h("div", { class: "ch-stat-label" }, l)))));
+  return detalhes("Métricas medidas (cortes, ritmo, quadros)", h("div", { class: "card" }, h("div", { class: "card-label" }, "Medido pelo sistema ", who("code")),
+    h("div", { class: "ch-stats" }, items.map(([l, v]) => h("div", { class: "ch-stat" }, h("div", { class: "ch-stat-value" }, String(v)), h("div", { class: "ch-stat-label" }, l))))));
 }
 
 function policy() {
@@ -98,7 +98,7 @@ async function renderVideo(main, video) {
     ? await supabase.from("channel_metrics").select("id,title,age_days").eq("id", v.channel_id).maybeSingle() : { data: null };
   const url = `https://www.youtube.com/watch?v=${encodeURIComponent(video)}`;
   const m = msgBox();
-  const gen = h("button", { class: "btn-gold", type: "button" }, row?.status === "pronto" ? "Gerar a Ficha de novo" : `Gerar Ficha DNA (~${fmtUsd(EST.ficha)})`);
+  const gen = h("button", { class: "btn-gold btn-primary", type: "button" }, row?.status === "pronto" ? "Gerar a Ficha de novo" : `Gerar Ficha DNA (~${fmtUsd(EST.ficha)})`);
   gen.disabled = row?.status === "processando";
   gen.addEventListener("click", async () => {
     gen.disabled = true;
