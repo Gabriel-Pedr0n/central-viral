@@ -3,7 +3,7 @@
 // - Horário sugerido por código (post_suggest_time): canal -> nicho ("fraca") -> 18h, sempre com a origem.
 // - Postagem é manual: você cola o endereço do vídeo e o banco valida o id. O coletor lê os números 2x/dia por 90 dias.
 import { supabase } from "../supabase.js";
-import { h, fill, fmtDateTime, fmtInt } from "../dom.js";
+import { h, fill, fmtDateTime, fmtInt, detalhes } from "../dom.js";
 
 const who = (k) => h("span", { class: `who who-${k}` }, { code: "Código", ai: "IA", you: "Você" }[k]);
 const msgBox = () => h("div", { class: "ai-status small" });
@@ -79,8 +79,8 @@ export async function renderQueue(main) {
       return h("div", { class: "card" }, head, warn,
         h("div", { class: "ai-actions" }, stop), m,
         h("p", { class: "small" }, h("a", { href: q.post_url, target: "_blank", rel: "noopener" }, q.post_url), ` · postado ${fmtDateTime(q.posted_at)} · acompanhando até ${fmtDateTime(q.track_until)}`),
-        h("p", { class: "small" }, "Views ", who("code"), ` agora: ${last ? fmtInt(last.views) : "— (o coletor lê às 09h e 21h)"} · dia 1: ${fmtInt(at(1))} · dia 7: ${fmtInt(at(7))} · dia 30: ${fmtInt(at(30))}`),
-        sparkline(list), open);
+        h("p", { class: "small" }, "Views ", who("code"), ` agora: ${last ? fmtInt(last.views) : "— (o coletor lê às 09h e 21h)"}`),
+        detalhes("Leituras por dia (1, 7 e 30) e gráfico", h("p", { class: "small" }, `dia 1: ${fmtInt(at(1))} · dia 7: ${fmtInt(at(7))} · dia 30: ${fmtInt(at(30))}`), sparkline(list)), open);
     }
     return h("div", { class: "card" }, head, warn,
       h("p", { class: "small" }, "Horário sugerido ", who("code"), `: ${fmtDateTime(q.suggested_at)} — `,
