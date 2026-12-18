@@ -1,6 +1,6 @@
 // Vídeos Virais: outliers = views ÷ mediana do canal (view video_outliers).
 import { supabase } from "../supabase.js";
-import { h, fill, fmtCompact, fmtInt, fmtClock, fmtMultiplier, multTier, timeAgo } from "../dom.js";
+import { h, fill, detalhes, fmtCompact, fmtInt, fmtClock, fmtMultiplier, multTier, timeAgo } from "../dom.js";
 import { CATEGORY_LABELS, categoryLabel, categoryOptions, languageOptions, flagImg } from "../labels.js";
 import { cloneChannelBtn, cloneVideoBtn, fmtAge } from "./niche-finder.js";
 
@@ -189,10 +189,11 @@ function renderControls() {
   const reset = h("button", { class: "btn-ghost nf-reset", type: "button" }, "Limpar filtros");
   reset.addEventListener("click", () => { state = { ...DEFAULTS }; saveState(); renderControls(); load(); });
 
+  const ativos = Object.keys(els.selects).filter((k) => String(state[k] ?? "") !== String(DEFAULTS[k] ?? "")).length;
   fill(els.controls,
     h("div", { class: "nf-pills" }, h("div", { class: "pill-group" }, pills)),
     search,
-    h("div", { class: "nf-filters" }, selects, reset));
+    detalhes(`Filtros avançados${ativos ? ` (${ativos} ativos)` : ""}`, h("div", { class: "nf-filters" }, selects, reset)));
 }
 
 export function renderViralVideos(main) {
