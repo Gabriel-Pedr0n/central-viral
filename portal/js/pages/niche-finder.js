@@ -1,7 +1,7 @@
 // Niche Finder: catálogo de canais com cards e filtros (dados de channel_metrics).
 import { supabase } from "../supabase.js";
 import {
-  h, s, fill, fmtCompact, fmtInt, fmtPct, fmtDateTime, timeAgo, fmtSpan, fmtDuration,
+  h, s, fill, detalhes, fmtCompact, fmtInt, fmtPct, fmtDateTime, timeAgo, fmtSpan, fmtDuration,
 } from "../dom.js";
 import {
   CATEGORY_LABELS, categoryLabel, themeLabel, categoryOptions as buildCategoryOptions, languageOptions, flagImg, langLabel,
@@ -364,6 +364,11 @@ function pill(label, active, onClick, extra) {
     label, extra);
 }
 
+function activeFilters() {
+  const d = defaults();
+  return SELECTS.filter((sel) => String(state[sel.key] ?? "") !== String(d[sel.key] ?? "")).length;
+}
+
 function renderControls() {
   const formatPills = [["all", "Os dois"], ["long", "Long form"], ["shorts", "Shorts"]].map(([v, l]) =>
     pill(l, state.format === v, () => { state.format = v; refresh(); }));
@@ -421,7 +426,8 @@ function renderControls() {
       h("div", { class: "pill-group" }, formatPills),
       h("div", { class: "pill-group" }, toggles)),
     search,
-    h("div", { class: "nf-filters" }, selects, reset));
+    // filtros avançados (criação do canal, idioma, mínimos…) recolhidos; o rótulo mostra quantos estão ativos
+    detalhes(`Filtros avançados${activeFilters() ? ` (${activeFilters()} ativos)` : ""}`, h("div", { class: "nf-filters" }, selects, reset)));
 }
 
 /** Faixa de views/dia (0 a 500 mil): campos + controles deslizantes. */
