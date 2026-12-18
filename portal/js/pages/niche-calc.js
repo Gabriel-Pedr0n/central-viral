@@ -1,6 +1,6 @@
 // Calculadora de Nicho: views/mês do catálogo × RPM genérico (sem IA). Tudo é ESTIMATIVA.
 import { supabase } from "../supabase.js";
-import { h, fill, fmtCompact, fmtInt } from "../dom.js";
+import { h, fill, fmtCompact, fmtInt, detalhes } from "../dom.js";
 import { categoryLabel, langLabel, categoryOptions, languageOptions } from "../labels.js";
 
 const FORMAT = { long: "Long form", shorts: "Shorts" };
@@ -15,10 +15,10 @@ let isAdmin = false;
 
 function warning() {
   return h("div", { class: "calc-warning" },
-    h("strong", {}, "Estimativa, não previsão. "),
-    "As views/mês vêm dos canais do seu catálogo (views/dia × 30). O RPM é uma referência genérica que você pode editar abaixo. ",
+    h("strong", {}, "Estimativa, não previsão. "), "Compare nichos entre si; não é promessa de receita.",
+    detalhes("De onde vêm os números", "As views/mês vêm dos canais do seu catálogo (views/dia × 30). O RPM é uma referência genérica que você pode editar abaixo. ",
     "O RPM real muda com o país do público, a época do ano, a duração do vídeo e a % de views monetizadas. ",
-    "Use os números para comparar nichos entre si, não para prometer receita.");
+    "Use os números para comparar nichos entre si, não para prometer receita."));
 }
 
 function rowLabel(r) {
