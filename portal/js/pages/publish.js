@@ -4,7 +4,7 @@
 //   publish.checklist {item: true/false} (só lembrete, não trava nada) · publish.arquivada (esconde desta lista)
 // A postagem continua manual (upload direto pelo YouTube fica para a fase 10).
 import { supabase } from "../supabase.js";
-import { h, fill, fmtDateTime } from "../dom.js";
+import { h, fill, fmtDateTime, detalhes } from "../dom.js";
 import { addToQueue } from "./queue.js";
 
 const who = (k) => h("span", { class: `who who-${k}` }, { code: "Código", ai: "IA", you: "Você" }[k]);
@@ -125,7 +125,8 @@ export async function renderPublish(main) {
       progress, sealLine, ...warns.map((w) => h("div", { class: "pd-gate small text-warn" }, `⚠ ${w}`)),
       h("div", { class: "card-label" }, "Título final ", who("you")), tSel,
       thumbs.length ? [h("div", { class: "card-label" }, "Thumb final ", who("you")), thumbBox] : h("p", { class: "small muted" }, "Sem thumbs ainda (são geradas no Estúdio Visual da produção)."),
-      h("details", { class: "ai-why" }, h("summary", {}, `Checklist para o YouTube Studio (${done} de ${items.length}) — só lembrete`), list),
+      h("div", { class: `small ${done === items.length ? "text-ok" : "muted"}` }, `checklist: ${done} de ${items.length}`),
+      detalhes("Checklist para o YouTube Studio (só lembrete)", list),
       h("div", { class: "ai-actions" }, zip, queueBtn, arch),
       q?.posted_at ? h("div", { class: "small text-ok" }, `Postado em ${fmtDateTime(q.posted_at)}`) : q?.scheduled_at ? h("div", { class: "small" }, `Agendado para ${fmtDateTime(q.scheduled_at)}`) : "",
       m);
