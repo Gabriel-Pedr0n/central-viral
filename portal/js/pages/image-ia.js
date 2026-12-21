@@ -116,10 +116,71 @@ export function gerarBox(env, s, { approved, saveScenes, status }) {
       const e = escolhaDe(pr);
       await confirmCost({ label: `Imagem · cena ${s.idx + 1} (${e.model}, ${QUALIDADES.find(([v]) => v === e.quality)?.[1] || e.quality})`, category: "imagem", estimateUsd: est, always: true });
       msg.className = "small muted"; msg.textContent = " gerando… (até ~1 min)";
-      const r = await gerarUma(env, s, saveScenes);
+      const trava = await travar(pr.id, `cena ${s.idx + 1}`);
+      let r;
+      try { r = await gerarUma(env, s, saveScenes); await trava.liberar("pronto"); }
+      catch (e) { await trava.liberar("erro", e.message); throw e; }
       msg.className = "small text-ok"; msg.textContent = ` pronta (${r.custo_medido ? "custo medido" : "custo estimado"} ${fmt(r.cost_usd)}) · aguardando checagem`;
       env.reload();
     } catch (e) { msg.className = "small text-bad"; msg.textContent = ` ${e.message}`; b.disabled = false; }
   });
   return h("div", { class: "ai-actions" }, b, msg);
+}
+
+// ---------- trava: uma geração de imagem por produção (vale entre abas e computadores) ----------
+// Usa a tabela jobs (kind "imagem_ia", status "rodando"); a trava é renovada a cada 30 s e vence em 2 min sem
+// renovação (aba fechada ou travada). Enquanto ativa, a produção também não pode ser excluída definitivamente.
+const TRAVA_S = 120;
+export async function travar(pid, tipo) {
+  const ativa = async () => (await supabase.from("jobs").select("id,params,updated_at").eq("production_id", pid).eq("kind", "imagem_ia")
+    .eq("status", "rodando").gte("updated_at", new Date(Date.now() - TRAVA_S * 1000).toISOString()).order("id")).data || [];
+  const antes = await ativa();
+  if (antes.length) throw new Error(`já há uma geração de imagem em andamento nesta produção (${antes[0].params?.tipo || "outra aba"}); espere terminar ou pare a outra`);
+  const uid = (await supabase.auth.getSession()).data.session.user.id;
+  const { data: job, error } = await supabase.from("jobs").insert({ user_id: uid, kind: "imagem_ia", status: "rodando", production_id: pid, params: { tipo } }).select("id").single();
+  if (error) throw error;
+  const depois = await ativa();
+  if (depois.length && depois[0].id !== job.id) {   // duas abas ao mesmo tempo: fica a que entrou primeiro
+    await supabase.from("jobs").update({ status: "cancelado", error: "outra geração começou junto" }).eq("id", job.id);
+    throw new Error("outra geração de imagem começou ao mesmo tempo nesta produção; espere terminar");
+  }
+  const timer = setInterval(() => { supabase.from("jobs").update({ progress: 0 }).eq("id", job.id).then(() => {}); }, 30000);
+  return {
+    id: job.id,
+    progresso: (p, etapa) => supabase.from("jobs").update({ progress: Math.max(0, Math.min(100, p)), result: { etapa } }).eq("id", job.id).then(() => {}),
+    liberar: async (status = "pronto", erro = null) => { clearInterval(timer); await supabase.from("jobs").update({ status, error: erro, finished_at: new Date().toISOString() }).eq("id", job.id); },
+  };
+}
+
+// ---------- recuperação: imagem gerada (paga) que ficou fora da cena volta sem pagar de novo ----------
+// Arquivos img_ia_NN_<tempo>.png da pasta da produção que nenhuma cena usa (nem no histórico) são religados à cena NN
+// se ela estiver sem imagem e sem reaproveitamento. Nada é apagado.
+export async function reconciliar(env, saveScenes) {
+  const pr = env.pr;
+  const { data: files, error } = await supabase.storage.from("producoes").list(`${env.uid}/${pr.id}`, { limit: 1000 });
+  if (error || !files?.length) return 0;
+  const { data: fresh } = await supabase.from("productions").select("scenes").eq("id", pr.id).single();
+  const scenes = fresh?.scenes || [];
+  const usados = new Set(scenes.flatMap((s) => [s.media?.path, ...(Array.isArray(s.media_hist) ? s.media_hist.map((x) => x.path) : [])]).filter(Boolean));
+  const porCena = {};
+  for (const f of files) {
+    const m = /^img_ia_(\d{2,})_(\d+)\.png$/.exec(f.name);
+    if (!m) continue;
+    const path = `${env.uid}/${pr.id}/${f.name}`;
+    if (usados.has(path)) continue;
+    const idx = Number(m[1]), t = Number(m[2]);
+    if (!porCena[idx] || porCena[idx].t < t) porCena[idx] = { path, t };
+  }
+  const updates = {};
+  for (const s of scenes) {
+    const achado = porCena[s.idx];
+    if (!achado || s.media?.path || s.reuse_of != null) continue;
+    const [w, hh] = (aspectDe(pr) === "9:16" ? "864x1536" : "1536x864").split("x").map(Number);
+    updates[s.idx] = { media: { path: achado.path, kind: "image", provider: "openai", source_type: "ia", license: "gerada por IA", w, h: hh,
+      check: "pendente", recuperada: true, gerada_em: new Date(achado.t).toISOString() },
+      prompt_en: s.prompt_en || imagePromptOf(pr, s).texto };
+  }
+  const n = Object.keys(updates).length;
+  if (n) await saveScenes(pr.id, updates);
+  return n;
 }

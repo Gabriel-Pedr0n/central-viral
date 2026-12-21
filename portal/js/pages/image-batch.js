@@ -9,11 +9,13 @@
 // - Antes de começar: resumo (médias, baixas, reaproveitadas, estimativa, quanto resta no mês) e UMA confirmação na
 //   Carteira; acima de US$ 2, segunda confirmação digitando o nº de imagens.
 // - Uma imagem por vez (o servidor faz wallet_check em cada uma); para no primeiro erro ou teto, sem repetir sozinho.
-//   Botão Parar. Só roda com a aba visível. Se a aba fechar, "Retomar" gera só o que ainda não tem imagem.
+//   Botão Parar (o lote continua com a aba em segundo plano). Uma geração por produção de cada vez (trava em jobs,
+//   vale entre abas). Se a aba fechar, "Retomar" gera só o que ainda não tem imagem; imagem já paga que ficou fora
+//   da cena (gravação falhou ou foi apagada por outra tela) é religada a partir do Storage, sem pagar de novo.
 import { supabase } from "../supabase.js";
 import { h, fill, detalhes } from "../dom.js";
 import { confirmCost } from "./wallet.js";
-import { imagemStatus, estimar, gerarUma, motivoBloqueio } from "./image-ia.js";
+import { imagemStatus, estimar, gerarUma, motivoBloqueio, travar, reconciliar } from "./image-ia.js";
 
 const LIMITE_SEGUNDA = 2.0;
 const GANCHO_S = 30;
@@ -93,7 +95,7 @@ export function planoC(pr, wpm = 140, status = null) {
 
 /**
  * Roda a fila uma imagem por vez. `gerar(idx, quality)` faz UMA geração (o servidor confere a Carteira em cada uma).
- * Para no primeiro erro, ou quando `deveParar()` for true. Só avança com a aba visível.
+ * Para no primeiro erro, ou quando `deveParar()` for true. Continua com a aba em segundo plano.
  * Cada cena concluída sai do estado salvo (localStorage), para "Retomar" gerar só o que falta.
  */
 export async function rodarFila({ pid, fila, gerar, aindaSemImagem, onItem, deveParar }) {
@@ -101,11 +103,6 @@ export async function rodarFila({ pid, fila, gerar, aindaSemImagem, onItem, deve
   const feitas = [];
   for (const item of fila) {
     if (deveParar()) return { parou: true, feitas };
-    while (document.hidden) {   // só com o portal aberto e visível
-      onItem?.({ idx: item.idx, estado: "pausado (aba escondida)" });
-      await new Promise((r) => setTimeout(r, 1000));
-      if (deveParar()) return { parou: true, feitas };
-    }
     if (!(await aindaSemImagem(item.idx))) {   // já tem imagem (você anexou ou outra aba gerou): nunca sobrescreve
       onItem?.({ idx: item.idx, estado: "pulada (já tem imagem)" });
     } else {
@@ -145,6 +142,8 @@ export function loteBox(env, { saveScenes, wpm, approved }) {
   if (approved || !(pr.scenes || []).length) return "";
   (async () => {
     const st = await imagemStatus();
+    const recuperadas = await reconciliar(env, saveScenes).catch(() => 0);
+    if (recuperadas) { env.reload(); return; }   // religou imagens já pagas: recarrega com elas
     const p = planoC(pr, wpm, st);
     const cfg = pr.publish?.imagem_ia?.plano || {};
     const msg = h("div", { class: "ai-status small" });
@@ -207,6 +206,8 @@ export function loteBox(env, { saveScenes, wpm, approved }) {
           category: "imagem", estimateUsd: tot, always: true });
       } catch (e) { say(e.message, true); return; }
       if (tot > LIMITE_SEGUNDA && !(await segundaConfirmacao(fila.length, tot))) { say("Lote cancelado."); return; }
+      let trava;
+      try { trava = await travar(pr.id, "lote de imagens"); } catch (e) { say(e.message, true); return; }
       go.disabled = true; parar.hidden = false; stop = false;
       fill(prog, fila.map((f) => h("li", { id: `lote-${f.idx}` }, `Cena ${f.idx + 1} (${f.quality === "medium" ? "média" : "baixa"}): na fila`)));
       const r = await rodarFila({
@@ -216,6 +217,8 @@ export function loteBox(env, { saveScenes, wpm, approved }) {
         onItem: ({ idx, estado, erro, r: res }) => { const li = document.getElementById(`lote-${idx}`); if (li) li.textContent = `Cena ${idx + 1}: ${estado}${res ? ` (${res.custo_medido ? "custo medido" : "estimado"} ${fmt(res.cost_usd)})` : ""}${erro ? ` — ${erro}` : ""}`; },
         deveParar: () => stop,
       });
+      await trava.liberar(r.erro ? "erro" : r.parou ? "cancelado" : "pronto", r.erro || null);
+      await reconciliar(env, saveScenes).catch(() => 0);   // religa o que ficou fora da cena, sem pagar de novo
       parar.hidden = true;
       if (r.erro) say(`Parou na cena ${r.emIdx + 1}: ${r.erro}. Nada foi repetido. ${r.feitas.length} imagens geradas; as que faltam ficam para “Retomar”.`, true);
       else if (r.parou) say(`Parado por você. ${r.feitas.length} imagens geradas; as que faltam ficam para “Retomar”.`);

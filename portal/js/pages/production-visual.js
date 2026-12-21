@@ -101,15 +101,22 @@ async function uploadFile(uid, pid, idx, file) {
 }
 
 /** Grava a mídia de várias cenas relendo as cenas na hora (evita sobrescrever o que mudou em paralelo). */
-async function saveScenes(pid, updates) {
-  const { data: fresh, error } = await supabase.from("productions").select("scenes,stage_status").eq("id", pid).single();
-  if (error) throw error;
-  const scenes = fresh.scenes.map((s) => (updates[s.idx] !== undefined ? { ...s, ...updates[s.idx] } : s));
-  const done = scenes.every((s) => s.media?.path);
-  const { error: e2 } = await supabase.from("productions").update({
-    scenes, stage_status: { ...fresh.stage_status, visual: done ? "revisar" : "pendente" },
-  }).eq("id", pid);
-  if (e2) throw e2;
+// Grava só se ninguém mudou a produção desde a leitura (updated_at igual); senão relê e tenta de novo.
+// Assim uma edição feita durante o lote de imagens não apaga a imagem que o lote acabou de gravar.
+export async function saveScenes(pid, updates) {
+  for (let tent = 0; tent < 6; tent++) {
+    const { data: fresh, error } = await supabase.from("productions").select("scenes,stage_status,updated_at").eq("id", pid).single();
+    if (error) throw error;
+    const scenes = fresh.scenes.map((s) => (updates[s.idx] !== undefined ? { ...s, ...updates[s.idx] } : s));
+    const done = scenes.every((s) => s.media?.path || s.reuse_of != null);
+    const { data: ok, error: e2 } = await supabase.from("productions").update({
+      scenes, stage_status: { ...fresh.stage_status, visual: done ? "revisar" : "pendente" },
+    }).eq("id", pid).eq("updated_at", fresh.updated_at).select("id");
+    if (e2) throw e2;
+    if (ok?.length) return;
+    await new Promise((r) => setTimeout(r, 150 + Math.random() * 300));   // outra gravação no meio: relê
+  }
+  throw new Error("a produção está sendo alterada em outro lugar; tente de novo");
 }
 
 // ======================= etapa Visual =======================
@@ -220,6 +227,7 @@ function sceneRow(env, s, mode, wpm, styleTa, approved) {
     try {
       const path = await uploadFile(env.uid, pr.id, s.idx, file);
       await saveScenes(pr.id, { [s.idx]: {
+        ...(m?.source_type === "ia" ? { media_hist: [...(Array.isArray(s.media_hist) ? s.media_hist : []), { ...m, substituida_em: new Date().toISOString() }] } : {}),
         media: web
           // imagem achada na web (Google Imagens): origem "web", licença não conferida; o Selo só avisa (não trava)
           ? { path, kind: meta.kind, provider: "web", source_type: "web", license: null, name: file.name, w: meta.w, h: meta.h, duration: meta.duration ?? null }
@@ -258,7 +266,8 @@ function sceneRow(env, s, mode, wpm, styleTa, approved) {
 
   const remove = m?.path && h("button", { class: "btn-ghost bd-copy", type: "button" }, "Remover");
   remove && remove.addEventListener("click", async () => {
-    await saveScenes(pr.id, { [s.idx]: { media: null } });
+    const hist = Array.isArray(s.media_hist) ? s.media_hist : [];
+    await saveScenes(pr.id, { [s.idx]: { media: null, ...(m.source_type === "ia" ? { media_hist: [...hist, { ...m, removida_em: new Date().toISOString() }] } : {}) } });
     if (m.provider === "upload" || m.provider === "web") supabase.storage.from("producoes").remove([m.path]);
     env.reload();
   });
