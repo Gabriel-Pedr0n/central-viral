@@ -3,6 +3,7 @@ import { supabase } from "../supabase.js";
 import { h, fill, fmtInt, detalhes } from "../dom.js";
 import { imagemStatus, escolhaBox, gerarBox } from "./image-ia.js";
 import { loteBox } from "./image-batch.js";
+import { checagemBar, checkBox, estadoCheck, resumoCheck } from "./image-check.js";
 import { googleBlock, googleList, wasSearched, fileFromPaste, fileFromUrl, sceneQueries, googleImagesUrl, markSearched } from "./google-images.js";
 import { sceneDetailEditor, detalharTodas, partsOf, buildVideoPrompt, buildImagePrompt } from "./scene-prompts.js";
 import { ajustarTodas } from "./video-adjust.js";
@@ -197,7 +198,7 @@ export function stageVisual(env) {
         : s.reuse_of != null ? h("span", { class: "pd-chip ok", title: `Cena ${s.idx + 1} reaproveita a cena ${Number(s.reuse_of) + 1}` }, "↺")
         : h("a", { class: "pd-chip empty", href: `#cena-${s.idx}`, onclick: (e) => { e.preventDefault(); document.getElementById(`cena-${s.idx}`)?.scrollIntoView({ behavior: "smooth", block: "center" }); } }, String(s.idx + 1)))));
 
-  return env.stageCard("visual", "2 · Visual", pr, top, gate,
+  return env.stageCard("visual", "2 · Visual", pr, top, gate, checagemBar(env, { saveScenes, approved }),
     scenes.map((s) => sceneRow(env, s, mode, wpm, styleTa, approved)),
     pr.credits?.length && h("details", { class: "ai-why" }, h("summary", {}, `Créditos de busca automática (${pr.credits.length}) — vão para a descrição`),
       h("ul", { class: "ai-list" }, pr.credits.map((c) => h("li", {}, c.credit)))));
@@ -336,7 +337,7 @@ function sceneRow(env, s, mode, wpm, styleTa, approved) {
     sceneDetailEditor(env, s, { est, approved, saveScenes, msg, copyBtn, between: attachArea }),
     mode !== "imagens" ? h("details", { class: "ai-why" }, h("summary", {}, "Ficha de animação"), h("pre", { class: "bd-pre" }, sceneSheet(s, wpm, styleTa.value)), copyBtn(() => sceneSheet(s, wpm, styleTa.value), "Copiar ficha")) : "");
 
-  return h("div", { class: `pd-scene ${m?.path ? "" : "pd-missing"}`, id: `cena-${s.idx}` },
+  return h("div", { class: `pd-scene ${m?.path ? "" : "pd-missing"}`, id: `cena-${s.idx}`, "data-check": estadoCheck(pr.scenes || [], s).estado },
     preview,
     h("div", { class: "pd-scene-body" },
       h("div", { class: "small" }, h("strong", {}, `Cena ${s.idx + 1} `), h("span", { class: "muted" }, `· ~${fmtS(est)} · `),
@@ -345,6 +346,7 @@ function sceneRow(env, s, mode, wpm, styleTa, approved) {
         m?.source_type === "ia" && m?.provider === "openai" ? h("span", { class: m.check === "aprovada" ? "text-ok" : m.check === "reprovada" ? "text-bad" : "text-warn" },
           ` · gerada por IA (${m.model || "OpenAI"}) · ${m.check === "aprovada" ? "✓ aprovada" : m.check === "reprovada" ? "✗ reprovada" : "⏳ aguardando checagem"}`) : ""),
       h("div", { class: "small" }, `“${s.frase}”`),
+      checkBox(env, s, { saveScenes, approved }),
       promptBlock,
       env.sceneExtra?.(s, approved), msg,
       animarBox(env, s, { mode, est, approved, saveScenes })));
@@ -414,14 +416,21 @@ export function approvalGate(env) {
   const scenes = pr.scenes || [];
   const all = scenes.length && scenes.every((s) => s.media?.path || s.reuse_of != null) && (!env.sceneOk || scenes.filter((s) => s.media?.path).every(env.sceneOk));
   const noCredit = env.sceneOk ? scenes.filter((s) => s.media?.path && !env.sceneOk(s)).map((s) => s.idx + 1) : [];
+  const chk = resumoCheck(scenes);   // imagens de IA pendentes ou reprovadas travam a aprovação
+  const travaCheck = chk.travam.length > 0;
   const wpm = Number(channel?.wpm) || DEFAULT_WPM;
   const s = pr.script || {};
   const chars = `${s.gancho_escolhido || ""} ${s.narracao || ""}`.trim().length;
   const totalEst = words(`${s.gancho_escolhido || ""} ${s.narracao || ""}`) / wpm * 60;
   const box = h("div");
-  const btn = h("button", { class: "btn-gold", type: "button", disabled: !all || (env.eleven && !env.online) || !!pr.visual_approved_at },
+  const btn = h("button", { class: "btn-gold", type: "button", disabled: !all || travaCheck || (env.eleven && !env.online) || !!pr.visual_approved_at },
     pr.visual_approved_at ? "Aprovado ✓" : env.eleven ? "Aprovar e montar vídeo" : "Aprovar visual");
   btn.addEventListener("click", async () => {
+    {
+      const { data: f0 } = await supabase.from("productions").select("scenes").eq("id", pr.id).single();
+      const r0 = resumoCheck(f0.scenes || []);
+      if (r0.travam.length) { fill(box, h("div", { class: "small text-bad" }, `Ainda há imagens de IA pendentes ou reprovadas (cenas ${r0.travam.map((i) => i + 1).join(", ")}).`)); return; }
+    }
     if (!env.eleven) {
       // modo upload/provisória: só trava as cenas com a duração estimada; nada é chamado no motor
       btn.disabled = true;
@@ -475,6 +484,7 @@ export function approvalGate(env) {
     btn,
     noCredit.length > 0 && h("div", { class: "small text-bad" }, `Falta crédito/licença nas cenas: ${noCredit.join(", ")}`),
     !all && h("span", { class: "small muted" }, " Preencha todas as cenas para liberar."),
+    travaCheck && !pr.visual_approved_at && h("span", { class: "small text-warn" }, ` Checagem: ${chk.pendente} pendentes e ${chk.reprovada} reprovadas (cenas ${chk.travam.map((i) => i + 1).join(", ")}). Aprove ou troque essas imagens para liberar.`),
     env.eleven && !env.online && h("span", { class: "small text-bad" }, " Motor desconectado."),
     !pr.visual_approved_at && h("span", { class: "small muted" }, ` Duração estimada: ~${Math.round(totalEst)}s a ${fmtInt(wpm)} palavras/min.`),
     box);

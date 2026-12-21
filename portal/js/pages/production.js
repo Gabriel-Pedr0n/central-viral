@@ -10,6 +10,7 @@ import { loadSeal, stageChecador, stageSelo } from "./production-selo.js";
 import { stageEspecialistas } from "./production-experts.js";
 import { durationInfo, elevenEnabled, NARRATION_MODES, previewBlock, stageNarracaoPlug } from "./production-narration.js";
 import { avisoLixeira, listaComSelecao } from "./production-trash.js";
+import { resumoCheck } from "./image-check.js";
 import { buildDescription, creditEditor, DEFAULT_DISCLAIMER, loadDoc, sceneCreditOk, scriptChecks, stagePesquisa } from "./production-doc.js";
 
 // Ordem: Roteiro → Visual → Aprovar → Narração (upload) → Montagem → Publicação
@@ -535,6 +536,11 @@ function nextStepBar(pr, st) {
   let txt, label, href = "#", onclick = null;
   if (st.roteiro !== "pronto") { txt = "Roteiro ainda não aprovado"; label = "Revisar o roteiro"; }
   else if (faltam.length) { txt = `Faltam ${faltam.length} ${faltam.length === 1 ? "imagem" : "imagens"}`; label = "Anexar imagens"; onclick = go(`cena-${primeira.idx}`); }
+  else if (!pr.visual_approved_at && resumoCheck(scenes).travam.length) {
+    const r = resumoCheck(scenes);
+    const alvo = scenes.find((s) => s.idx === r.travam[0]);
+    txt = `Checar as imagens: ${r.pendente} pendentes, ${r.reprovada} reprovadas`; label = "Checar as imagens"; onclick = go(`cena-${alvo.idx}`);
+  }
   else if (!pr.visual_approved_at) { txt = "Imagens prontas"; label = "Aprovar o visual"; }
   else if (st.narracao !== "pronto") { txt = "Falta a narração"; label = "Enviar a narração"; }
   else if (st.montagem !== "pronto") { txt = "Tudo pronto para montar"; label = "Montar o vídeo"; }

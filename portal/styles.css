@@ -700,3 +700,10 @@ a.vv-title:hover { color: var(--gold); }
 .pd-lote-chips .pd-chip.tem_imagem { color: var(--ok); }
 .pd-lote-chips .pd-chip.bloqueada { color: #fbbf24; }
 .pd-lote-prog:empty { display: none; }
+
+/* B3: checagem das imagens de IA (cor + ícone + texto) */
+.pd-check { margin: 6px 0; }
+.pd-check .pd-ok.on { border-color: var(--ok); color: var(--ok); background: rgba(52, 211, 153, .12); }
+.pd-check .pd-no.on { border-color: var(--bad); color: var(--bad); background: rgba(248, 113, 113, .12); }
+.pd-check-aprovada > .small strong + * { color: var(--ok); }
+.pd-check-bar .ai-actions select { max-width: 220px; }
