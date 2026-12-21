@@ -1,4 +1,4 @@
--- 0042 (RASCUNHO, NÃO APLICAR sem o ok do usuário): protege no banco as imagens de IA (pagas) das cenas.
+-- 0042 (APLICADA em 21/12/2026): protege no banco as imagens de IA (pagas) das cenas.
 -- Vale para qualquer gravação de productions.scenes (portal, Edge, motor ou tela com cópia antiga). Só imagens de IA
 -- (media.source_type = 'ia'); upload e web seguem como hoje. Nenhum dado é apagado.
 --  a) a cena chega SEM imagem, sem reaproveitamento e com a MESMA frase, e a imagem de IA não foi para o histórico

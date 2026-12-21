@@ -102,9 +102,23 @@ Deno.serve(async (req) => {
       if (chkErr) throw new HttpError(500, chkErr.message);
       if (!chk?.ok) throw new HttpError(429, `Bloqueado pela Carteira: ${chk?.reason ?? "teto"}`);
 
+      // B4: regeração = a cena já tem ou já teve imagem de IA (decidido aqui, não pelo portal). Só a regeração
+      // consome do limite de 3 por cena (produção + hash da frase); a primeira geração não chama image_regen_take.
+      const cena = (pr.scenes ?? [])[idx] as Record<string, unknown>;
+      const ehIa = (m: unknown) => (m as Record<string, unknown> | null)?.source_type === "ia";
+      const regeracao = ehIa(cena.media) || ((cena.media_hist ?? []) as unknown[]).some(ehIa);
+      const fh = await fraseHash(cena.frase);
+      let regens: number | null = null;
+      if (regeracao) {
+        const { data: n, error: rErr } = await admin.rpc("image_regen_take", { p_user: user.id, p_production: pid, p_frase_hash: fh });
+        if (rErr) throw new HttpError(409, rErr.message);
+        regens = Number(n);
+      }
+
       let g;
       try { g = await P.gerar(key, { prompt, model, quality, size }); }
-      catch (e) {   // falha: nada é cobrado nem gravado como custo; não tenta de novo
+      catch (e) {   // falha: nada é cobrado nem gravado como custo; não tenta de novo; a regeração é devolvida
+        if (regeracao) await admin.rpc("image_regen_release", { p_user: user.id, p_production: pid, p_frase_hash: fh });
         await admin.from("ai_usage").insert({ user_id: user.id, feature: "imagem_cena", model, provider, category: "imagem",
           unit: "imagem", quantity: 0, cost_usd: 0, status: "erro", input_tokens: 0, output_tokens: 0,
           error: String((e as Error).message ?? e).slice(0, 500), production_id: pid, channel_id: pr.channel_id ?? null });
@@ -133,11 +147,10 @@ Deno.serve(async (req) => {
           production_title: `produção #${pid} (excluída durante a geração)` });
         if (ins2) console.error("ai_usage não gravou", insErr.message, ins2.message);
       }
-      const fh = await fraseHash((pr.scenes ?? [])[idx]?.frase);
       const path = `${user.id}/${pid}/img_ia_${String(idx).padStart(2, "0")}_${Date.now()}_${fh}.png`;
       const { error: upErr } = await admin.storage.from("producoes").upload(path, g.bytes, { contentType: g.mime, upsert: false });
       if (upErr) throw new HttpError(500, `imagem gerada, mas não consegui guardar: ${upErr.message}`);
-      return reply(200, { path, mime: g.mime, size, model, quality, provider, est_usd: est, cost_usd: custo, custo_medido: medido, usage: g.usage });
+      return reply(200, { path, mime: g.mime, size, model, quality, provider, est_usd: est, cost_usd: custo, custo_medido: medido, usage: g.usage, regeracao, regens });
     }
 
     throw new HttpError(400, "ação inválida");
