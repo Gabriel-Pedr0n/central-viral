@@ -2,6 +2,7 @@
 import { supabase } from "../supabase.js";
 import { h, fill, fmtInt, detalhes } from "../dom.js";
 import { imagemStatus, escolhaBox, gerarBox } from "./image-ia.js";
+import { loteBox } from "./image-batch.js";
 import { googleBlock, googleList, wasSearched, fileFromPaste, fileFromUrl, sceneQueries, googleImagesUrl, markSearched } from "./google-images.js";
 import { sceneDetailEditor, detalharTodas, partsOf, buildVideoPrompt, buildImagePrompt } from "./scene-prompts.js";
 import { ajustarTodas } from "./video-adjust.js";
@@ -170,6 +171,7 @@ export function stageVisual(env) {
     !approved && mode !== "animacao" && googleAll(pr),
     !approved && detalharTodas(env, { saveScenes, est: (sc) => estSeconds(sc.frase, wpm) }),
     iaTop,
+    mode !== "animacao" && loteBox(env, { saveScenes, wpm, approved }),
     !approved && ajustarTodas(env, {
       est: (sc) => Math.max(4, Math.min(10, Math.round(estSeconds(sc.frase, wpm)))), partsOf,
       build: (f, sc) => buildVideoPrompt(f, { lang: "en", dur: Math.max(4, Math.min(10, Math.round(estSeconds(sc.frase, wpm)))), aspect: pr.format === "shorts" ? "9:16" : "16:9", cena: sc.idx + 1 }),

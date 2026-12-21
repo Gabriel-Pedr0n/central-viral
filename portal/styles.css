@@ -692,3 +692,11 @@ a.vv-title:hover { color: var(--gold); }
 .pd-sel-cb input { width: 18px; height: 18px; }
 .btn-danger { background: #b4232c !important; color: #fff !important; border: 0 !important; }
 .btn-danger:disabled { opacity: .45; }
+
+/* B2: Gerar todas as imagens */
+.pd-lote-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.pd-lote-chips .pd-chip { cursor: pointer; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 12px; padding: 2px 6px; border-radius: 6px; }
+.pd-lote-chips .pd-chip.heroi { color: var(--gold); border-color: var(--gold); }
+.pd-lote-chips .pd-chip.tem_imagem { color: var(--ok); }
+.pd-lote-chips .pd-chip.bloqueada { color: #fbbf24; }
+.pd-lote-prog:empty { display: none; }

@@ -37,9 +37,9 @@ export async function imagemStatus(force = false) {
 export const escolhaDe = (pr) => ({ model: PADRAO, quality: pr.publish?.imagem_ia?.quality || "medium" });
 export const aspectDe = (pr) => (pr.format === "shorts" ? "9:16" : "16:9");
 
-export const estimar = (pr, n = 1) => {
+export const estimar = (pr, n = 1, quality) => {
   const e = escolhaDe(pr);
-  return invoke({ action: "estimar", provider: "openai", model: e.model, quality: e.quality, aspect: aspectDe(pr), n });
+  return invoke({ action: "estimar", provider: "openai", model: e.model, quality: quality || e.quality, aspect: aspectDe(pr), n });
 };
 
 /** Por que esta cena não pode ser gerada (ou null se pode). */
@@ -53,9 +53,9 @@ export function motivoBloqueio(pr, s, st) {
 }
 
 /** Gera UMA imagem (sem confirmação: quem chama já passou pela Carteira). Grava na cena como "aguardando checagem". */
-export async function gerarUma(env, s, saveScenes) {
+export async function gerarUma(env, s, saveScenes, { quality } = {}) {
   const pr = env.pr;
-  const e = escolhaDe(pr);
+  const e = { ...escolhaDe(pr), ...(quality ? { quality } : {}) };
   const prompt = imagePromptOf(pr, s).texto;
   marcarGerando(pr.id, true);   // trava a exclusão desta produção enquanto gera
   let r;
