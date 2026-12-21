@@ -127,3 +127,11 @@ html.neo .nav-item.active { background: rgba(34, 211, 238, .10); color: #fff; bo
 /* "Detalhes" recolhíveis padrão */
 html.neo details.neo-details { border-top: 1px solid var(--neo-line); margin-top: 10px; padding-top: 6px; }
 html.neo details.neo-details > summary { cursor: pointer; color: var(--neo-muted); font-size: 13px; }
+
+/* Lixeira dos itens */
+.lx-list { display: grid; gap: .5rem; }
+.lx-row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; }
+.cm-grid { display: grid; grid-template-columns: minmax(90px,.6fr) 1fr 1fr; gap: .4rem .8rem; }
+.cm-head { font-weight: 600; }
+.cm-cell { white-space: pre-wrap; font-size: .85rem; }
+@media (max-width: 640px) { .cm-grid { grid-template-columns: 1fr; } .cm-head:first-child { display: none; } }

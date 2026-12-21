@@ -57,7 +57,7 @@ async function motivoAndamento(p) {
   return null;
 }
 
-function modal({ titulo, itens, aviso, botao, digitar }) {
+export function modal({ titulo, itens, aviso, botao, digitar }) {
   return new Promise((resolve) => {
     const ok = h("button", { class: "btn-gold btn-danger", type: "button", disabled: !!digitar }, botao);
     const no = h("button", { class: "btn-ghost", type: "button" }, "Cancelar");

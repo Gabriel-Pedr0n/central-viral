@@ -42,7 +42,7 @@ export const GROUPS = [
   ["criar", "Criar", ["producao", "estudio-visual", "formulas", "laboratorio-de-clonagem", "desmontar-video", "painel-de-especialistas"]],
   ["descobrir", "Descobrir", ["niche-finder", "recentes-bombando", "videos-virais", "cacar-tema", "dobra-de-nicho", "calculadora-de-nicho", "oraculo", "ideias-salvas"]],
   ["publicar", "Publicar", ["publicar", "fila-de-postagem", "mural-de-resultados", "meus-canais"]],
-  ["sistema", "Sistema", ["carteira", "configuracoes"]],
+  ["sistema", "Sistema", ["carteira", "configuracoes", "lixeira", "comparar-modelos"]],
   ["embreve", "Em breve", ["canais-derrubados", "estudio-de-video", "banco-de-imagens", "efeitos-sonoros", "plugins-skills", "links-uteis"]],
 ];
 
@@ -51,6 +51,8 @@ export const FOOTER = [
   { id: "links-uteis", label: "Links Úteis", icon: "⛓" },
   { id: "carteira", label: "Carteira", icon: "¤" },
   { id: "configuracoes", label: "Configurações", icon: "⚙" },
+  { id: "lixeira", label: "Lixeira", icon: "♲" },
+  { id: "comparar-modelos", label: "Comparar modelos", icon: "⇄" },
 ];
 
 export const ALL_SECTIONS = [

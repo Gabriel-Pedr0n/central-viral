@@ -118,8 +118,9 @@ Deno.serve(async (req) => {
   if (!user) return reply(401, { error: "sessão inválida" });
   const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
   let link: Record<string, unknown> = {};
+  let modelLog = MODEL;
   const log = (row: Record<string, unknown>) => admin.from("ai_usage").insert({
-    user_id: user.id, feature: FEATURE, model: MODEL, provider: "anthropic", category: "texto", unit: "tokens",
+    user_id: user.id, feature: FEATURE, model: modelLog, provider: "anthropic", category: "texto", unit: "tokens",
     quantity: Number(row.input_tokens ?? 0) + Number(row.output_tokens ?? 0), ...link, ...row,
   });
 
@@ -185,6 +186,11 @@ Deno.serve(async (req) => {
       return reply(200, { status: "ok", from_cache: false, output, cost_usd: cost, ...tokens });
     }
     if (body.action !== "detalhar") throw new HttpError(400, "ação inválida");
+    // teste comparativo: Sonnet continua padrão; Haiku só com modelo_teste (o portal só mostra, não grava nas cenas)
+    if (body.modelo_teste !== undefined && body.modelo_teste !== "claude-haiku-5-5") throw new HttpError(400, "modelo de teste não permitido");
+    const model = body.modelo_teste === "claude-haiku-5-5" ? "claude-haiku-5-5" : MODEL;
+    modelLog = model;
+    if (model !== MODEL && body.campo) throw new HttpError(400, "o teste comparativo detalha a cena inteira");
     const pid = Number(body.production_id);
     const idxs = [...new Set((Array.isArray(body.idxs) ? body.idxs : []).map(Number).filter((n) => Number.isInteger(n) && n >= 0))].sort((a, b) => a - b);
     const campo = typeof body.campo === "string" && (CAMPOS as readonly string[]).includes(body.campo) ? body.campo : null;
@@ -205,7 +211,8 @@ Deno.serve(async (req) => {
     const aspect = pr.format === "shorts" ? "9:16" : "16:9";
     const durs = (body.duracoes ?? {}) as Record<string, number>;
     const pick = (s: Record<string, unknown> | undefined) => s && ({ idx: s.idx, frase: s.frase, visual_pt: s.visual_pt ?? null,
-      prompt_atual: (s.prompt_parts as Record<string, unknown> | undefined)?.v2 ?? null });
+      // no teste comparativo o Haiku parte do zero (sem a resposta atual do Sonnet), para a comparação ser justa
+      prompt_atual: model !== MODEL ? null : (s.prompt_parts as Record<string, unknown> | undefined)?.v2 ?? null });
     const pedido = idxs.map((i) => ({
       cena: pick(scenes[i]), duracao_s: Math.max(4, Math.min(10, Math.round(Number(durs[i]) || 6))),
       anterior: pick(scenes[i - 1]), seguinte: pick(scenes[i + 1]),
@@ -217,7 +224,7 @@ Deno.serve(async (req) => {
         ? `Tarefa: reescreva SOMENTE o campo "${campo}" da cena ${idxs[0]} (em pt e en), mais detalhado e sem ambiguidade; repita os outros campos exatamente como estão em prompt_atual (ou preencha se estiverem vazios).`
         : `Tarefa: preencha todos os campos de cada cena listada (pt e en), seguindo as regras.`);
 
-    const inputHash = await sha256(JSON.stringify({ FEATURE, PROMPT_VERSION, MODEL, content }));
+    const inputHash = await sha256(JSON.stringify({ FEATURE, PROMPT_VERSION, MODEL: model, content }));
     const { data: hit } = await admin.from("ai_results").select("id,output").eq("user_id", user.id).eq("feature", FEATURE).eq("input_hash", inputHash).maybeSingle();
     if (hit && body.force !== true) {
       await log({ status: "cache", result_id: hit.id });
@@ -231,7 +238,7 @@ Deno.serve(async (req) => {
     if (month.cost >= budget) { await log({ status: "limite", error: "orçamento mensal" }); throw new HttpError(429, `orçamento de IA do mês atingido (US$ ${month.cost.toFixed(2)} de US$ ${budget})`); }
     if (today.calls >= daily) { await log({ status: "limite", error: "chamadas por dia" }); throw new HttpError(429, `limite de ${daily} chamadas de IA por dia atingido`); }
 
-    const { data: prices } = await admin.from("api_prices").select("unit,price_usd").eq("user_id", user.id).eq("provider", "anthropic").eq("model", MODEL).eq("active", true);
+    const { data: prices } = await admin.from("api_prices").select("unit,price_usd").eq("user_id", user.id).eq("provider", "anthropic").eq("model", model).eq("active", true);
     const price = (u: string, d: number) => { const v = Number((prices ?? []).find((r) => r.unit === u)?.price_usd); return Number.isFinite(v) && v >= 0 ? v : d; };
     const client = new Anthropic({ apiKey: Deno.env.get("ANTHROPIC_API_KEY") });
     let resp: Anthropic.Message;
@@ -239,9 +246,9 @@ Deno.serve(async (req) => {
       // streaming (a resposta de 8 cenas em PT e EN é longa; sem stream o SDK recusa pedidos que podem passar de 10 min).
       // max_tokens: ~1.600 tokens por cena (12 campos × PT e EN) × 8 cenas ≈ 13 mil + folga do JSON
       resp = await client.messages.stream({
-        model: MODEL, max_tokens: 24000, system: SYSTEM,
+        model, max_tokens: 24000, system: SYSTEM,
         messages: [{ role: "user", content }],
-        output_config: { effort: "medium", format: { type: "json_schema", schema: SCHEMA } },
+        output_config: model === MODEL ? { effort: "medium", format: { type: "json_schema", schema: SCHEMA } } : { format: { type: "json_schema", schema: SCHEMA } },
       } as Anthropic.MessageCreateParamsStreaming).finalMessage();
     } catch (e) {
       const msg = e instanceof Anthropic.APIError ? `${e.status ?? ""} ${e.message}` : String(e);
@@ -255,7 +262,7 @@ Deno.serve(async (req) => {
     try { output = JSON.parse(resp.content.map((b) => (b.type === "text" ? b.text : "")).join("")); }
     catch { await log({ status: "erro", ...tokens, cost_usd: cost, error: "JSON inválido" }); throw new HttpError(502, "a IA devolveu um formato inesperado"); }
     const { data: saved } = await admin.from("ai_results").upsert({
-      user_id: user.id, feature: FEATURE, input_hash: inputHash, params: { production_id: pid, idxs, campo }, output, model: resp.model,
+      user_id: user.id, feature: FEATURE, input_hash: inputHash, params: { production_id: pid, idxs, campo, ...(model !== MODEL ? { modelo_teste: model } : {}) }, output, model: resp.model,
       prompt_version: PROMPT_VERSION, created_at: new Date().toISOString(),
     }, { onConflict: "user_id,feature,input_hash" }).select("id").single();
     await log({ status: "ok", ...tokens, cost_usd: cost, result_id: saved?.id ?? null });

@@ -18,6 +18,8 @@ import { renderWallet } from "./pages/wallet.js";
 import { renderQueue, renderMural } from "./pages/queue.js";
 import { renderChannels } from "./pages/channels.js";
 import { renderPublish } from "./pages/publish.js";
+import { renderTrash } from "./pages/trash.js";
+import { renderCompareModels } from "./pages/compare-models.js";
 
 // Seções com tela própria; as demais mostram "em breve".
 const PAGES = {
@@ -36,6 +38,8 @@ const PAGES = {
   "mural-de-resultados": renderMural,
   "meus-canais": renderChannels,
   "publicar": renderPublish,
+  "lixeira": renderTrash,
+  "comparar-modelos": renderCompareModels,
   "recentes-bombando": renderRecentes,
   "laboratorio-de-clonagem": renderLab,
   "redes-sociais": renderSocialSoon,
