@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proposta A · Painel</title>
+<style>
+/* Proposta A — "Painel": barra lateral larga com grupos, topo com busca e Carteira sempre visível, cards em grade.
+   Escrito do zero (HTML/CSS/JS puros, sem dependência). Dados fictícios. */
+:root {
+  --bg: #0f1115; --panel: #161a21; --panel-2: #1d222b; --line: #2a313c; --text: #e8ebf0; --muted: #9aa4b2;
+  --accent: #c9a54c; --accent-ink: #15120a; --ok: #3fb97f; --warn: #e0a83a; --bad: #e5604f; --info: #5aa9e6;
+  --radius: 12px; --gap: 16px;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) { --bg: #f4f5f7; --panel: #ffffff; --panel-2: #f0f2f5; --line: #dfe3ea; --text: #161a21; --muted: #5b6575; --accent: #8a6a1f; --accent-ink: #ffffff; }
+}
+:root[data-theme="light"] { --bg: #f4f5f7; --panel: #ffffff; --panel-2: #f0f2f5; --line: #dfe3ea; --text: #161a21; --muted: #5b6575; --accent: #8a6a1f; --accent-ink: #ffffff; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 Inter, system-ui, sans-serif; }
+h1, h2, h3 { font-family: Georgia, "Times New Roman", serif; font-weight: 600; margin: 0 0 8px; }
+button { font: inherit; cursor: pointer; }
+.app { display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; }
+.side { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 14px; position: sticky; top: 0; height: 100vh; overflow: auto; }
+.brand { font-family: Georgia, serif; font-size: 1.2rem; color: var(--accent); margin: 0 6px 18px; }
+.grp { font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 16px 8px 6px; }
+.nav a { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 8px; color: var(--text); text-decoration: none; }
+.nav a:hover { background: var(--panel-2); }
+.nav a.on { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); font-weight: 600; }
+.nav .ic { width: 20px; text-align: center; opacity: .8; }
+.engine { margin: 18px 8px 0; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: .85rem; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 6px; }
+.top { display: flex; gap: 12px; align-items: center; padding: 12px 24px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+.top .menu-btn { display: none; background: none; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 6px 10px; }
+.search { flex: 1; max-width: 420px; background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 8px 12px; }
+.wallet-pill { margin-left: auto; border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: .85rem; white-space: nowrap; }
+.wallet-pill b { color: var(--accent); }
+.theme { background: none; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 6px 10px; }
+main { padding: 24px; max-width: 1280px; }
+.crumb { color: var(--muted); font-size: .85rem; margin-bottom: 4px; }
+.grid { display: grid; gap: var(--gap); grid-template-columns: repeat(12, 1fr); }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; }
+.c3 { grid-column: span 3; } .c4 { grid-column: span 4; } .c6 { grid-column: span 6; } .c8 { grid-column: span 8; } .c12 { grid-column: span 12; }
+.kpi .n { font-size: 1.8rem; font-weight: 700; } .kpi .l { color: var(--muted); font-size: .85rem; }
+.who { font-size: .7rem; border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px; color: var(--muted); margin-left: 6px; }
+.btn { border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 8px; padding: 8px 14px; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+.btn.danger { border-color: var(--bad); color: var(--bad); background: none; }
+.alert { border-left: 4px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; }
+.alert.bad { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent); }
+.list { list-style: none; padding: 0; margin: 0; } .list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.list li:last-child { border: 0; }
+.bar { height: 8px; background: var(--panel-2); border-radius: 99px; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--accent); }
+.steps { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 16px; }
+.step { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); font-size: .85rem; background: var(--panel); }
+.step.done { border-color: var(--ok); color: var(--ok); } .step.now { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+.next { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.scene { display: grid; grid-template-columns: 220px 1fr; gap: 16px; }
+.thumb { aspect-ratio: 16/9; border-radius: 8px; background: linear-gradient(135deg, #3b4656, #1c222b); display: grid; place-items: center; color: #c6ceda; font-size: .8rem; }
+.prompt { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font-size: .85rem; white-space: pre-wrap; }
+.tag { font-size: .75rem; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); }
+.tag.ok { color: var(--ok); border-color: var(--ok); } .tag.warn { color: var(--warn); border-color: var(--warn); }
+.view { display: none; } .view.on { display: block; }
+.demo-note { font-size: .8rem; color: var(--muted); margin-top: 24px; }
+@media (max-width: 900px) {
+  .app { grid-template-columns: 1fr; }
+  .side { position: fixed; inset: 0 30% 0 0; z-index: 5; transform: translateX(-100%); transition: transform .2s; }
+  .side.open { transform: none; box-shadow: 0 0 0 100vmax rgba(0,0,0,.5); }
+  .top .menu-btn { display: inline-block; }
+  .top { padding: 10px 16px; } main { padding: 16px; }
+  .c3, .c4, .c6, .c8 { grid-column: span 12; }
+  .scene { grid-template-columns: 1fr; }
+  .search { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { .side { transition: none; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side" id="side" aria-label="Menu">
+    <div class="brand">◈ Central Viral</div>
+    <nav class="nav">
+      <a href="#inicio" data-v="inicio" class="on"><span class="ic">◈</span>Início</a>
+      <div class="grp">Criar</div>
+      <a href="#producao" data-v="producao"><span class="ic">▶</span>Produção</a>
+      <a href="#visual" data-v="visual"><span class="ic">◐</span>Etapa Visual</a>
+      <a href="#"><span class="ic">⚗</span>Fórmulas</a>
+      <a href="#"><span class="ic">⚛</span>Laboratório</a>
+      <div class="grp">Descobrir</div>
+      <a href="#"><span class="ic">◎</span>Niche Finder</a>
+      <a href="#"><span class="ic">▲</span>Vídeos Virais</a>
+      <a href="#"><span class="ic">◉</span>Oráculo</a>
+      <div class="grp">Publicar</div>
+      <a href="#"><span class="ic">⇪</span>Publicar</a>
+      <a href="#"><span class="ic">☰</span>Fila</a>
+      <div class="grp">Sistema</div>
+      <a href="#"><span class="ic">¤</span>Carteira</a>
+      <a href="#"><span class="ic">♲</span>Lixeira</a>
+      <a href="#"><span class="ic">⚙</span>Configurações</a>
+    </nav>
+    <div class="engine"><span class="dot"></span>Motor conectado</div>
+  </aside>
+  <div>
+    <header class="top">
+      <button class="menu-btn" id="mb" aria-label="Abrir menu">☰</button>
+      <input class="search" placeholder="Buscar produção, fórmula, canal…" aria-label="Buscar">
+      <span class="wallet-pill">Texto <b>US$ 4,21</b> de 5,00 · Imagem <b>US$ 0,00</b> de 5,00</span>
+      <button class="theme" id="th" aria-label="Trocar tema">◐</button>
+    </header>
+    <main>
+      <!-- INÍCIO -->
+      <section class="view on" id="v-inicio">
+        <div class="crumb">Início</div>
+        <h1>Bom dia</h1>
+        <div class="grid">
+          <div class="card c3 kpi"><div class="n">2</div><div class="l">Produções em andamento</div></div>
+          <div class="card c3 kpi"><div class="n">34</div><div class="l">Imagens únicas faltando <span class="who">Código</span></div></div>
+          <div class="card c3 kpi"><div class="n">US$ 0,79</div><div class="l">Resta de texto no mês</div></div>
+          <div class="card c3 kpi"><div class="n">12</div><div class="l">Vídeos virais novos hoje <span class="who">Código</span></div></div>
+          <div class="card c8">
+            <h3>Continuar produção</h3>
+            <ul class="list">
+              <li><span><b>A cidade que um bilionário construiu na selva</b><br><small style="color:var(--muted)">Visual · 22 de 56 cenas com imagem</small></span><button class="btn primary">Continuar</button></li>
+              <li><span><b>Por que o céu fica laranja</b><br><small style="color:var(--muted)">Narração · aguardando o áudio</small></span><button class="btn">Abrir</button></li>
+            </ul>
+          </div>
+          <div class="card c4">
+            <h3>Avisos</h3>
+            <div class="alert">Voz provisória na produção 2: não publicar.</div>
+            <div class="alert bad">Teto de texto do mês em 84%.</div>
+          </div>
+        </div>
+      </section>
+      <!-- PRODUÇÃO -->
+      <section class="view" id="v-producao">
+        <div class="crumb">Criar › Produção</div>
+        <h1>A cidade que um bilionário construiu na selva</h1>
+        <div class="steps"><span class="step done">✓ Roteiro</span><span class="step done">✓ Narração</span><span class="step now">Visual</span><span class="step">Montagem</span><span class="step">Selo</span><span class="step">Publicação</span></div>
+        <div class="card next" style="margin-bottom:16px"><span><b>Próximo passo:</b> anexar 34 imagens que faltam (ou gerar todas).</span><button class="btn primary">Ir para a etapa Visual</button></div>
+        <div class="grid">
+          <div class="card c6"><h3>Selo de originalidade <span class="who">Código</span></h3><div class="bar" aria-label="62 de 100"><i style="width:62%"></i></div><p>62 / 100 · mínimo 70. Faltam 34 imagens.</p></div>
+          <div class="card c6"><h3>Custo desta produção</h3><ul class="list"><li><span>Texto (IA)</span><b>US$ 0,87</b></li><li><span>Imagens</span><b>US$ 0,00</b></li></ul></div>
+          <div class="card c12"><h3>Capítulos</h3><ul class="list"><li><span>1 · O sonho na selva</span><span class="tag ok">aprovado</span></li><li><span>2 · A cidade pronta</span><span class="tag ok">aprovado</span></li><li><span>3 · O colapso</span><span class="tag warn">retenção: gancho fraco</span></li></ul></div>
+        </div>
+      </section>
+      <!-- VISUAL -->
+      <section class="view" id="v-visual">
+        <div class="crumb">Criar › Produção › Visual</div>
+        <h1>Etapa Visual</h1>
+        <div class="grid">
+          <div class="card c12 next">
+            <span><b>Gerar todas as imagens</b> · 12 médias + 22 baixas · estimativa <b>US$ 1,18</b> · resta no mês US$ 5,00</span>
+            <span><button class="btn">Ver o plano</button> <button class="btn primary">Gerar (estimativa US$ 1,18)</button></span>
+          </div>
+          <div class="card c12">
+            <div class="scene">
+              <div class="thumb">imagem da cena 7</div>
+              <div>
+                <h3>Cena 7 <span class="tag warn">checagem pendente</span></h3>
+                <p><b>Fala:</b> “Em menos de um ano, a cidade tinha hospital, cinema e campo de golfe.”</p>
+                <div class="prompt">Flat 2D illustration, muted palette. Wide shot of a small 1930s town carved into dense rainforest; white wooden houses in rows at 0.3–0.7 of the frame width… Do not include: text, logos.</div>
+                <p style="margin-top:10px"><button class="btn">Copiar prompt da IMAGEM</button> <button class="btn">Anexar imagem</button> <button class="btn">Aprovar</button> <button class="btn danger">Reprovar</button></p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <p class="demo-note">Proposta A (estática, dados fictícios). Os botões não fazem nada.</p>
+    </main>
+  </div>
+</div>
+<script>
+const views = ["inicio", "producao", "visual"];
+function show(v) {
+  if (!views.includes(v)) v = "inicio";
+  views.forEach((x) => document.getElementById("v-" + x).classList.toggle("on", x === v));
+  document.querySelectorAll(".nav a[data-v]").forEach((a) => a.classList.toggle("on", a.dataset.v === v));
+  document.getElementById("side").classList.remove("open");
+}
+addEventListener("hashchange", () => show(location.hash.slice(1)));
+show(location.hash.slice(1));
+document.getElementById("mb").onclick = () => document.getElementById("side").classList.toggle("open");
+document.getElementById("th").onclick = () => {
+  const r = document.documentElement, dark = getComputedStyle(r).getPropertyValue("--bg").trim() === "#0f1115";
+  r.dataset.theme = dark ? "light" : "dark";
+};
+</script>
+</body>
+</html>

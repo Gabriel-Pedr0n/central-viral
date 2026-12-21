@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proposta B · Estúdio</title>
+<style>
+/* Proposta B — "Estúdio": trilho fino de ícones + menu no topo, área de trabalho larga, painel lateral de detalhes
+   (inspetor) na etapa Visual e barra de abas embaixo no celular. Escrito do zero; dados fictícios. */
+:root {
+  --bg: #0b0d12; --surface: #12161e; --raised: #1a1f2a; --line: #262c39; --text: #eef1f6; --muted: #95a0b3;
+  --gold: #d4b25c; --gold-ink: #17130a; --ok: #46c08a; --warn: #f0b44c; --bad: #ef6a5a; --r: 14px;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) { --bg: #f6f4ef; --surface: #ffffff; --raised: #f1eee6; --line: #e2ddd0; --text: #1b1a17; --muted: #615b4e; --gold: #8c6b1c; --gold-ink: #ffffff; }
+}
+:root[data-theme="light"] { --bg: #f6f4ef; --surface: #ffffff; --raised: #f1eee6; --line: #e2ddd0; --text: #1b1a17; --muted: #615b4e; --gold: #8c6b1c; --gold-ink: #ffffff; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 Inter, system-ui, sans-serif; }
+h1, h2, h3 { font-family: Georgia, serif; font-weight: 600; margin: 0 0 6px; letter-spacing: .01em; }
+button { font: inherit; cursor: pointer; }
+.rail { position: fixed; inset: 0 auto 0 0; width: 64px; background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 0; }
+.rail .logo { color: var(--gold); font-size: 1.4rem; margin-bottom: 10px; }
+.rail a { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; color: var(--muted); text-decoration: none; font-size: 1.1rem; }
+.rail a.on, .rail a:hover { background: var(--raised); color: var(--gold); }
+.rail .sp { flex: 1; }
+.wrap { margin-left: 64px; }
+.top { display: flex; align-items: center; gap: 18px; padding: 0 24px; height: 60px; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 3; }
+.tabs { display: flex; gap: 4px; overflow-x: auto; }
+.tabs a { padding: 8px 12px; border-radius: 8px; color: var(--muted); text-decoration: none; white-space: nowrap; }
+.tabs a.on { color: var(--text); background: var(--raised); }
+.meta { margin-left: auto; display: flex; gap: 10px; align-items: center; font-size: .85rem; white-space: nowrap; }
+.chip { border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; }
+.chip.ok::before { content: "●"; color: var(--ok); margin-right: 6px; }
+.theme { background: none; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 5px 9px; }
+main { padding: 28px; }
+.hero { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+.muted { color: var(--muted); }
+.btn { border: 1px solid var(--line); background: var(--raised); color: var(--text); border-radius: 10px; padding: 9px 16px; }
+.btn.primary { background: var(--gold); color: var(--gold-ink); border-color: var(--gold); font-weight: 600; }
+.btn.ghost { background: none; }
+.cols { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
+.panel > h3 { padding: 14px 18px; border-bottom: 1px solid var(--line); font-size: 1rem; }
+.panel .body { padding: 16px 18px; }
+.row { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border-bottom: 1px solid var(--line); }
+.row:last-child { border-bottom: 0; }
+.ring { --p: 40; width: 44px; height: 44px; border-radius: 50%; background: conic-gradient(var(--gold) calc(var(--p) * 1%), var(--raised) 0); display: grid; place-items: center; flex: none; }
+.ring span { width: 34px; height: 34px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; font-size: .72rem; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; }
+.stat b { display: block; font-size: 1.5rem; } .stat small { color: var(--muted); }
+.note { padding: 10px 14px; border-radius: 10px; margin-bottom: 10px; background: var(--raised); border: 1px solid var(--line); }
+.note.warn { border-color: var(--warn); } .note.bad { border-color: var(--bad); }
+.pipeline { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-bottom: 20px; }
+.pipeline div { padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-size: .85rem; text-align: center; }
+.pipeline .done { border-color: var(--ok); } .pipeline .now { border-color: var(--gold); box-shadow: inset 0 -3px 0 var(--gold); font-weight: 600; }
+.studio { display: grid; grid-template-columns: 280px 1fr 340px; gap: 16px; }
+.scenes { max-height: 70vh; overflow: auto; }
+.sc { display: flex; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.sc.on { background: var(--raised); }
+.mini { width: 72px; aspect-ratio: 16/9; border-radius: 6px; background: linear-gradient(135deg, #4a3f2a, #1d1a14); flex: none; }
+.mini.empty { background: repeating-linear-gradient(45deg, var(--raised) 0 6px, var(--surface) 6px 12px); }
+.canvas { aspect-ratio: 16/9; border-radius: 12px; background: linear-gradient(135deg, #4a3f2a, #14120d); display: grid; place-items: center; color: #e7dcc2; }
+.field label { display: block; font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 12px 0 4px; }
+.field div { background: var(--raised); border-radius: 8px; padding: 8px 10px; font-size: .88rem; }
+.badge { font-size: .72rem; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); }
+.badge.warn { color: var(--warn); border-color: var(--warn); }
+.view { display: none; } .view.on { display: block; }
+.bottom { display: none; }
+.demo { font-size: .8rem; color: var(--muted); margin-top: 24px; }
+@media (max-width: 1100px) { .studio { grid-template-columns: 1fr; } .scenes { max-height: none; } }
+@media (max-width: 760px) {
+  .rail { display: none; } .wrap { margin-left: 0; }
+  .top { padding: 0 16px; } .tabs { display: none; } .meta .chip:not(.ok) { display: none; }
+  main { padding: 16px 16px 84px; }
+  .cols, .stats { grid-template-columns: 1fr 1fr; } .cols { grid-template-columns: 1fr; }
+  .pipeline { grid-template-columns: repeat(3, 1fr); }
+  .bottom { display: flex; position: fixed; inset: auto 0 0 0; background: var(--surface); border-top: 1px solid var(--line); z-index: 4; }
+  .bottom a { flex: 1; text-align: center; padding: 10px 0 12px; color: var(--muted); text-decoration: none; font-size: .75rem; }
+  .bottom a.on { color: var(--gold); }
+}
+</style>
+</head>
+<body>
+<nav class="rail" aria-label="Atalhos">
+  <div class="logo">◈</div>
+  <a href="#inicio" data-v="inicio" title="Início">⌂</a>
+  <a href="#producao" data-v="producao" title="Produção">▶</a>
+  <a href="#visual" data-v="visual" title="Etapa Visual">◐</a>
+  <a href="#" title="Descobrir">◎</a>
+  <a href="#" title="Publicar">⇪</a>
+  <span class="sp"></span>
+  <a href="#" title="Carteira">¤</a>
+  <a href="#" title="Lixeira">♲</a>
+  <a href="#" title="Configurações">⚙</a>
+</nav>
+<div class="wrap">
+  <header class="top">
+    <h2 style="margin:0;color:var(--gold);font-size:1.1rem">Central Viral</h2>
+    <nav class="tabs"><a href="#">Criar</a><a href="#">Descobrir</a><a href="#">Publicar</a><a href="#">Sistema</a></nav>
+    <div class="meta">
+      <span class="chip ok">Motor</span>
+      <span class="chip">Texto US$ 4,21 / 5,00</span>
+      <span class="chip">Imagem US$ 0,00 / 5,00</span>
+      <button class="theme" id="th" aria-label="Trocar tema">◐</button>
+    </div>
+  </header>
+  <main>
+    <section class="view on" id="v-inicio">
+      <div class="hero"><div><div class="muted">Segunda, 21 de dezembro</div><h1>Seu estúdio</h1></div><button class="btn primary">Continuar produção</button></div>
+      <div class="stats">
+        <div class="stat"><b>2</b><small>em produção</small></div>
+        <div class="stat"><b>34</b><small>imagens faltando</small></div>
+        <div class="stat"><b>US$ 0,79</b><small>resta de texto</small></div>
+        <div class="stat"><b>12</b><small>virais novos hoje</small></div>
+      </div>
+      <div class="cols">
+        <div class="panel"><h3>Produções</h3>
+          <div class="row"><div class="ring" style="--p:58"><span>58%</span></div><div style="flex:1"><b>A cidade que um bilionário construiu na selva</b><div class="muted">Visual · 22/56 cenas</div></div><button class="btn">Abrir</button></div>
+          <div class="row"><div class="ring" style="--p:30"><span>30%</span></div><div style="flex:1"><b>Por que o céu fica laranja</b><div class="muted">Narração · falta o áudio</div></div><button class="btn">Abrir</button></div>
+        </div>
+        <div class="panel"><h3>Precisa de você</h3><div class="body">
+          <div class="note warn">Voz provisória na produção 2: não publicar.</div>
+          <div class="note bad">Texto do mês em 84% do teto.</div>
+          <div class="note">0042 aguardando aprovação.</div>
+        </div></div>
+      </div>
+    </section>
+    <section class="view" id="v-producao">
+      <div class="hero"><div><div class="muted">Produção · vídeo longo 16:9</div><h1>A cidade que um bilionário construiu na selva</h1></div><button class="btn primary">Próximo: etapa Visual</button></div>
+      <div class="pipeline"><div class="done">✓ Roteiro</div><div class="done">✓ Narração</div><div class="now">Visual</div><div>Montagem</div><div>Selo</div><div>Publicação</div></div>
+      <div class="cols">
+        <div class="panel"><h3>Capítulos</h3>
+          <div class="row"><span style="flex:1">1 · O sonho na selva</span><span class="badge">aprovado</span></div>
+          <div class="row"><span style="flex:1">2 · A cidade pronta</span><span class="badge">aprovado</span></div>
+          <div class="row"><span style="flex:1">3 · O colapso</span><span class="badge warn">gancho fraco</span></div>
+        </div>
+        <div class="panel"><h3>Selo e custo</h3><div class="body">
+          <div class="row" style="padding:0 0 12px"><div class="ring" style="--p:62"><span>62</span></div><div>Mínimo 70 · faltam 34 imagens <span class="muted">(Código)</span></div></div>
+          <div class="muted">Texto US$ 0,87 · Imagens US$ 0,00</div>
+        </div></div>
+      </div>
+    </section>
+    <section class="view" id="v-visual">
+      <div class="hero"><div><div class="muted">Produção › Visual</div><h1>Cenas</h1></div>
+        <div><button class="btn ghost">Ver o plano</button> <button class="btn primary">Gerar todas (estimativa US$ 1,18)</button></div></div>
+      <div class="studio">
+        <div class="panel scenes" aria-label="Lista de cenas">
+          <div class="sc"><div class="mini"></div><div><b>Cena 6</b><div class="muted">aprovada</div></div></div>
+          <div class="sc on"><div class="mini"></div><div><b>Cena 7</b><div class="muted">checagem pendente</div></div></div>
+          <div class="sc"><div class="mini empty"></div><div><b>Cena 8</b><div class="muted">sem imagem</div></div></div>
+          <div class="sc"><div class="mini empty"></div><div><b>Cena 9</b><div class="muted">reaproveita a 7</div></div></div>
+        </div>
+        <div>
+          <div class="canvas">imagem da cena 7 (16:9)</div>
+          <p><b>Fala:</b> “Em menos de um ano, a cidade tinha hospital, cinema e campo de golfe.”</p>
+          <p><button class="btn">Aprovar</button> <button class="btn">Reprovar</button> <button class="btn ghost">Trocar imagem</button></p>
+        </div>
+        <div class="panel"><h3>Inspetor</h3><div class="body">
+          <div class="field"><label>Prompt da imagem</label><div>Flat 2D illustration, muted palette. Wide shot of a 1930s town in dense rainforest… Do not include: text, logos.</div></div>
+          <div class="field"><label>Prompt do vídeo</label><div>Attached image: the Scene 7 image… camera pushes in 3% over 6 s; trees stay still.</div></div>
+          <div class="field"><label>Movimento do motor</label><div>Zoom lento · 6 s</div></div>
+          <p style="margin-top:14px"><button class="btn">Copiar IMAGEM</button> <button class="btn">Copiar VÍDEO</button></p>
+        </div></div>
+      </div>
+    </section>
+    <p class="demo">Proposta B (estática, dados fictícios). Os botões não fazem nada.</p>
+  </main>
+</div>
+<nav class="bottom" aria-label="Abas"><a href="#inicio" data-v="inicio">⌂<br>Início</a><a href="#producao" data-v="producao">▶<br>Produção</a><a href="#visual" data-v="visual">◐<br>Visual</a><a href="#">¤<br>Carteira</a></nav>
+<script>
+const views = ["inicio", "producao", "visual"];
+function show(v) {
+  if (!views.includes(v)) v = "inicio";
+  views.forEach((x) => document.getElementById("v-" + x).classList.toggle("on", x === v));
+  document.querySelectorAll("[data-v]").forEach((a) => a.classList.toggle("on", a.dataset.v === v));
+}
+addEventListener("hashchange", () => show(location.hash.slice(1)));
+show(location.hash.slice(1));
+document.getElementById("th").onclick = () => {
+  const r = document.documentElement, dark = getComputedStyle(r).getPropertyValue("--bg").trim() === "#0b0d12";
+  r.dataset.theme = dark ? "light" : "dark";
+};
+</script>
+</body>
+</html>
