@@ -20,7 +20,7 @@ begin
     if p is not null and o -> 'media' ->> 'source_type' = 'ia' and coalesce(n -> 'media' ->> 'path', '') <> p then
       hist := coalesce(n -> 'media_hist', '[]'::jsonb);
       if not exists (select 1 from jsonb_array_elements(hist) h where h ->> 'path' = p) then
-        if coalesce(n -> 'media' ->> 'path', '') = '' and n -> 'reuse_of' is null or n -> 'reuse_of' = 'null'::jsonb and coalesce(n -> 'media' ->> 'path', '') = '' then
+        if coalesce(n -> 'media' ->> 'path', '') = '' and coalesce(n ->> 'reuse_of', '') = '' then
           n := jsonb_set(n, '{media}', o -> 'media');                                                  -- (a)
         else
           n := jsonb_set(n, '{media_hist}', hist || jsonb_build_array((o -> 'media') || jsonb_build_object('substituida_em', now())));  -- (b)
