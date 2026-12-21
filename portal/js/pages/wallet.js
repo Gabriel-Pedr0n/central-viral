@@ -11,8 +11,10 @@ const PROVIDERS = [
     faz: "Texto da Central: roteiros, especialistas, Checador, Biblioteca e Oráculo (Haiku para classificar títulos)." },
   { id: "google", name: "Google Gemini (imagem)", cats: ["imagem", "video", "texto"], where: "Supabase Secrets: GEMINI_API_KEY", toggle: "imagem_ia.google.ativo",
     faz: "Gerar a imagem da cena pela API com o prompt de imagem (EN) da cena. Hoje: sem botões ainda; o padrão é você gerar no Gemini e anexar." },
-  { id: "openai", name: "OpenAI (imagem)", cats: ["imagem", "video"], where: "Supabase Secrets: OPENAI_API_KEY", toggle: "imagem_ia.openai.ativo",
-    faz: "Gerar a imagem da cena pela API com o prompt de imagem (EN). Hoje: sem botões ainda." },
+  { id: "openai", name: "OpenAI (imagem, padrão gpt-image-2)", cats: ["imagem"], where: "Supabase Secrets: OPENAI_API_KEY", toggle: "imagem_ia.openai.ativo",
+    faz: "Gerar a imagem da cena pela API com o prompt completo da IMAGEM (o mesmo do botão Copiar). Modelo e qualidade por produção (padrão gpt-image-2, média; gpt-image-2.6-flare opcional, cobrado pelos tokens). Cada imagem entra como “aguardando checagem”.",
+    passos: ["Criar conta em platform.openai.com e pôr saldo.", "Criar uma chave de API e colocar como OPENAI_API_KEY em Supabase → Edge Functions → Secrets.",
+      "Ligar o interruptor aqui.", "Primeiro teste: 1 imagem numa produção de teste em qualidade média (~US$ 0,04), confirmada por você na Carteira."] },
   { id: "minimax", name: "MiniMax (vídeo, padrão MiniMax-H3-Lite)", cats: ["video"], where: "Supabase Secrets: MINIMAX_API_KEY", toggle: "video_ia.ativo",
     faz: "Animar a imagem aprovada da cena (5 a 10 s) com o prompt de vídeo (EN) da cena. Só nos modos Misto/Animação, botão discreto por cena. Teto: US$ 0,05 por segundo.",
     passos: ["Criar conta em platform.minimax.io e pôr saldo.", "Colocar MINIMAX_API_KEY em Supabase → Edge Functions → Secrets.",
@@ -86,7 +88,8 @@ export async function renderWallet(main, ctx) {
     Promise.all([
       supabase.functions.invoke("ai", { body: { action: "carteira_status" } }).then((r) => r.data?.keys || {}).catch(() => ({})),
       supabase.functions.invoke("video", { body: { action: "status", provider: "minimax" } }).then((r) => r.data).catch(() => null),
-    ]).then(([k, v]) => ({ ...k, ...(v ? { minimax: !!v.chave } : {}) })),
+      supabase.functions.invoke("imagem", { body: { action: "status", provider: "openai" } }).then((r) => r.data).catch(() => null),
+    ]).then(([k, v, im]) => ({ ...k, ...(v ? { minimax: !!v.chave } : {}), ...(im ? { openai: !!im.chave } : {}) })),
     engineOnline() ? engineRequest("/health").catch(() => null) : Promise.resolve(null),
     Promise.all(["texto", "imagem", "video", "voz"].map((c) => supabase.rpc("wallet_limits", { cat: c }).then((r) => [c, r.data]))).then(Object.fromEntries),
   ]);

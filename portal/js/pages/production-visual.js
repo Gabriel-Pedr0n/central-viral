@@ -1,6 +1,7 @@
 // Etapa Visual da Produção: upload manual (Gemini / clipes próprios), prompts prontos, lote e portão de aprovação.
 import { supabase } from "../supabase.js";
 import { h, fill, fmtInt, detalhes } from "../dom.js";
+import { imagemStatus, escolhaBox, gerarBox } from "./image-ia.js";
 import { googleBlock, googleList, wasSearched, fileFromPaste, fileFromUrl, sceneQueries, googleImagesUrl, markSearched } from "./google-images.js";
 import { sceneDetailEditor, detalharTodas, partsOf, buildVideoPrompt, buildImagePrompt } from "./scene-prompts.js";
 import { ajustarTodas } from "./video-adjust.js";
@@ -151,6 +152,9 @@ export function stageVisual(env) {
     ? "Passo a passo: copie a ficha de cada cena para o seu gerador 3D → gere o clipe (vertical) → renomeie 01, 02, 03… → anexe aqui (ou use Subir em lote)."
     : "Passo a passo: no Gemini, cole a mensagem inicial UMA vez → cole cada cena (ou todas, numeradas) → baixe as imagens → renomeie 01, 02, 03… → anexe aqui (ou use Subir em lote).";
 
+  // imagem por API (OpenAI): só com o interruptor ligado; escolha de modelo e qualidade desta produção
+  const iaTop = h("div");
+  if (!approved && mode !== "animacao") imagemStatus().then((st) => { if (st.ativo) fill(iaTop, escolhaBox(env, { onChange: () => env.reload() })); });
   const top = h("div", { class: "pd-visual-top" },
     h("div", { class: "nf-banner small" }, help),
     h("div", { class: "nf-filters" },
@@ -165,6 +169,7 @@ export function stageVisual(env) {
     !approved && batchUpload(env, mode, wpm),
     !approved && mode !== "animacao" && googleAll(pr),
     !approved && detalharTodas(env, { saveScenes, est: (sc) => estSeconds(sc.frase, wpm) }),
+    iaTop,
     !approved && ajustarTodas(env, {
       est: (sc) => Math.max(4, Math.min(10, Math.round(estSeconds(sc.frase, wpm)))), partsOf,
       build: (f, sc) => buildVideoPrompt(f, { lang: "en", dur: Math.max(4, Math.min(10, Math.round(estSeconds(sc.frase, wpm)))), aspect: pr.format === "shorts" ? "9:16" : "16:9", cena: sc.idx + 1 }),
@@ -294,6 +299,11 @@ function sceneRow(env, s, mode, wpm, styleTa, approved) {
     !approved && s.reuse_of == null && h("div", { class: "pd-attach" }, drop, input, remove),
     !approved && s.reuse_of == null && paste && h("div", { class: "nf-filters small" }, paste),
     !approved && mode !== "animacao" && s.reuse_of == null && (() => {
+      const slot = h("div");
+      imagemStatus().then((st) => fill(slot, gerarBox(env, s, { approved, saveScenes, status: st })));
+      return slot;
+    })(),
+    !approved && mode !== "animacao" && s.reuse_of == null && (() => {
       // atalho visível ao lado do anexo; os campos de busca PT/EN ficam em "Detalhes"
       const q = sceneQueries(s);
       const go = h("button", { class: "btn-ghost bd-copy", type: "button", disabled: !q.pt }, "Buscar no Google Imagens");
@@ -320,7 +330,9 @@ function sceneRow(env, s, mode, wpm, styleTa, approved) {
     h("div", { class: "pd-scene-body" },
       h("div", { class: "small" }, h("strong", {}, `Cena ${s.idx + 1} `), h("span", { class: "muted" }, `· ~${fmtS(est)} · `),
         m?.path ? h("span", { class: "text-ok" }, `✓ ${m.kind === "video" ? "clipe" : "imagem"} (${m.name || m.provider})`) : h("span", { class: "text-bad" }, "sem arquivo"),
-        m?.source_type === "web" ? h("span", { class: "text-warn" }, " · da web, licença não conferida") : ""),
+        m?.source_type === "web" ? h("span", { class: "text-warn" }, " · da web, licença não conferida") : "",
+        m?.source_type === "ia" && m?.provider === "openai" ? h("span", { class: m.check === "aprovada" ? "text-ok" : m.check === "reprovada" ? "text-bad" : "text-warn" },
+          ` · gerada por IA (${m.model || "OpenAI"}) · ${m.check === "aprovada" ? "✓ aprovada" : m.check === "reprovada" ? "✗ reprovada" : "⏳ aguardando checagem"}`) : ""),
       h("div", { class: "small" }, `“${s.frase}”`),
       promptBlock,
       env.sceneExtra?.(s, approved), msg,

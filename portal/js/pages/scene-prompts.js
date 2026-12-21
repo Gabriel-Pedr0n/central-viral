@@ -203,6 +203,18 @@ export function detalharTodas(env, { saveScenes, est }) {
 }
 
 /** Editor da cena: campos PT/EN, completude, texto final com contador e Copiar, "Detalhar esta cena" e "Detalhar mais". */
+/** O "prompt completo da IMAGEM" da cena: o MESMO texto do botão Copiar e o que vai para a API (nada é reescrito).
+ *  Devolve { texto, legado, faltam } — legado = cena antiga sem campos (usa o prompt_en antigo). */
+export function imagePromptOf(pr, s) {
+  const fEn = partsOf(s).en || {};
+  const legado = missingFields(fEn).length === ALL_FIELDS.length && !!s.prompt_en;
+  const aspect = pr.format === "shorts" ? "9:16" : "16:9";
+  const texto = legado ? tidy(s.prompt_en) : buildImagePrompt(fEn, { lang: "en", estilo: pr.style_block || "", aspect });
+  // campos sem os quais a imagem não pode ir para a API (o resto é opcional)
+  const obrig = legado ? [] : IMG_FIELDS.filter(([k]) => ["sujeito", "cenario", "luz_cor", "camera"].includes(k) && !filled(fEn[k])).map(([, l]) => l.replace(/ \(.*\)$/, "").toLowerCase());
+  return { texto, legado, faltam: obrig };
+}
+
 export function sceneDetailEditor(env, s, { est, approved, saveScenes, msg, copyBtn, between = null }) {
   const pr = env.pr;
   const aspect = pr.format === "shorts" ? "9:16" : "16:9";
@@ -247,7 +259,7 @@ export function sceneDetailEditor(env, s, { est, approved, saveScenes, msg, copy
     const n = s.idx + 1;
     // produções antigas (#1, #8…) sem campos detalhados: mostra o prompt antigo (prompt_en) em vez de um texto vazio
     const legado = miss.length === ALL_FIELDS.length && s.prompt_en;
-    const img = legado ? tidy(s.prompt_en) : buildImagePrompt(fEn, { lang: "en", estilo, aspect });
+    const img = imagePromptOf(pr, s).texto;   // mesmo texto do botão Copiar e da API
     const vid = buildVideoPrompt(fEn, { lang: "en", dur, aspect, cena: n });
     const quadro = (t) => h("div", { class: "pd-prompt-final", tabindex: 0 }, t);
     const big = (fn, label) => { const b = copyBtn(fn, label); b.className = "btn-gold"; return b; };
