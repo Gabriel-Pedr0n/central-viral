@@ -172,13 +172,21 @@ begin
 end $$;
 
 -- Item na Lixeira fica congelado: só dá para restaurar (ou excluir definitivamente pela função).
+-- Exceção: a limpeza automática de ligação (ON DELETE SET NULL) quando o item ligado é excluído. As colunas que podem
+-- virar null vêm nos argumentos do gatilho; qualquer outra mudança (ou ligação para um valor que não seja null) é recusada.
 create or replace function public.lixeira_congela()
 returns trigger language plpgsql set search_path = public as $$
+declare c text; o jsonb := to_jsonb(old); n jsonb := to_jsonb(new);
 begin
-  if old.deleted_at is not null and new.deleted_at is not null then
-    raise exception 'item na Lixeira: restaure antes de alterar ou usar';
-  end if;
-  return new;
+  if old.deleted_at is null or new.deleted_at is null then return new; end if;   -- entrar ou sair da Lixeira
+  foreach c in array coalesce(tg_argv::text[], '{}'::text[]) loop
+    if (n -> c) is distinct from (o -> c) and (n -> c) <> 'null'::jsonb then
+      raise exception 'item na Lixeira: restaure antes de alterar ou usar';
+    end if;
+    o := o - c; n := n - c;
+  end loop;
+  if (o - 'updated_at') = (n - 'updated_at') then return new; end if;
+  raise exception 'item na Lixeira: restaure antes de alterar ou usar';
 end $$;
 
 do $$
@@ -192,9 +200,13 @@ begin
     create trigger my_channels_lixeira_uso before insert or update of default_formula_id, dna_sheet_id, visual_bible_id
       on public.my_channels for each row execute function public.lixeira_bloqueia_uso();
   end if;
-  foreach t in array array['dna_sheets', 'saved_ideas', 'formulas', 'visual_bibles', 'ai_results', 'post_queue', 'breakdowns'] loop
-    if not exists (select 1 from pg_trigger where tgname = t || '_lixeira_congela') then
-      execute format('create trigger %I before update on public.%I for each row execute function public.lixeira_congela()', t || '_lixeira_congela', t);
+  -- colunas de ligação ON DELETE SET NULL de cada tabela (conferidas em pg_constraint em 21/12/2026)
+  foreach t in array array['dna_sheets|', 'saved_ideas|video_id,channel_id', 'formulas|parent_formula_id,breakdown_id', 'visual_bibles|',
+                           'ai_results|', 'post_queue|channel_id', 'breakdowns|'] loop
+    if not exists (select 1 from pg_trigger where tgname = split_part(t, '|', 1) || '_lixeira_congela') then
+      execute format('create trigger %I before update on public.%I for each row execute function public.lixeira_congela(%s)',
+        split_part(t, '|', 1) || '_lixeira_congela', split_part(t, '|', 1),
+        coalesce((select string_agg(quote_literal(x), ', ') from unnest(string_to_array(nullif(split_part(t, '|', 2), ''), ',')) x), ''));
     end if;
   end loop;
 end $$;
