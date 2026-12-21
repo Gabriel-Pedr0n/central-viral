@@ -15,7 +15,7 @@
 import { supabase } from "../supabase.js";
 import { h, fill, detalhes } from "../dom.js";
 import { confirmCost } from "./wallet.js";
-import { imagemStatus, estimar, gerarUma, motivoBloqueio, travar, reconciliar } from "./image-ia.js";
+import { imagemStatus, estimar, gerarUma, motivoBloqueio, travar, reconciliar, ehRegeracao } from "./image-ia.js";
 
 const LIMITE_SEGUNDA = 2.0;
 const GANCHO_S = 30;
@@ -82,7 +82,8 @@ export function planoC(pr, wpm = 140, status = null) {
     const q = papel[i].papel === "heroi" ? "medium" : "low";
     if (s.media?.path) return { idx: s.idx, estado: "tem_imagem", papel: papel[i].papel };
     if (s.reuse_of != null) return { idx: s.idx, estado: "reusa", de: s.reuse_of, papel: papel[i].papel };
-    const mot = motivoBloqueio(pr, s, status);
+    // B4: cena que já teve imagem de IA é regeração: só pelo botão da cena (regeração N de 3, uma confirmação cada)
+    const mot = ehRegeracao(s) ? "já teve imagem de IA: regere pelo botão da cena" : motivoBloqueio(pr, s, status);
     if (mot) return { idx: s.idx, estado: "bloqueada", motivo: mot, papel: papel[i].papel };
     return { idx: s.idx, estado: "gerar", quality: q, papel: papel[i].papel, motivo: papel[i].motivo };
   });

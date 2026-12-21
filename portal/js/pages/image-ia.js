@@ -98,33 +98,73 @@ export function escolhaBox(env, { onChange } = {}) {
     h("span", { class: "muted" }, " · preços por imagem são estimativa até a primeira medição"));
 }
 
-/** Botão por cena "Gerar com OpenAI (~US$ x)". Só com o interruptor ligado. */
+// ---------- B4: regeração de imagem reprovada (máx. 3 por cena) ----------
+// Regeração = a cena já tem ou já teve imagem de IA (a mesma regra do servidor). O contador fica no banco
+// (image_regens, por produção + hash da frase; só a Edge grava): duas cenas com a mesma frase no mesmo vídeo dividem os 3.
+export const MAX_REGENS = 3;
+const ehIa = (m) => m?.source_type === "ia";
+export const ehRegeracao = (s) => ehIa(s.media) || (Array.isArray(s.media_hist) && s.media_hist.some(ehIa));
+export async function regensDa(pr, s) {
+  const fh = await fraseHash(s.frase);
+  const { data } = await supabase.from("image_regens").select("regens").eq("production_id", pr.id).eq("frase_hash", fh).maybeSingle();
+  return Number(data?.regens || 0);
+}
+/** Estado da regeração da cena: null (primeira geração), ou {usadas, proxima, bloqueada, motivo}. */
+export async function estadoRegeracao(pr, s) {
+  if (!ehRegeracao(s)) return null;
+  const usadas = await regensDa(pr, s);
+  const bloqueada = usadas >= MAX_REGENS;
+  let motivo = null;
+  if (bloqueada) motivo = "limite de 3 regerações nesta cena: envie uma imagem própria ou altere a frase da cena";
+  else if (ehIa(s.media) && s.media.check !== "reprovada") motivo = "para regerar, reprove a imagem na Checagem";
+  return { usadas, proxima: Math.min(usadas + 1, MAX_REGENS), bloqueada, motivo };
+}
+function saidasBloqueio(pr, s) {
+  return h("div", { class: "small text-warn", role: "status" },
+    `Cena ${s.idx + 1}: limite de 3 regerações atingido. Saídas: `,
+    h("strong", {}, "envie uma imagem própria"), " (anexar acima) ou ",
+    h("a", { class: "link-gold", href: `#/producao?id=${pr.id}` }, "altere a frase da cena no roteiro"),
+    " (frase nova = contador novo).");
+}
+
+/** Botão por cena "Gerar com OpenAI (~US$ x)" / "Regerar (regeração N de 3)". Só com o interruptor ligado. */
 export function gerarBox(env, s, { approved, saveScenes, status }) {
   const pr = env.pr;
-  if (!status?.ativo || approved) return "";
-  const motivo = !status.chave ? "OpenAI não configurado: falta a chave" : motivoBloqueio(pr, s, status);
-  const b = h("button", { class: "btn-ghost bd-copy", type: "button", disabled: !!motivo, title: motivo || "" }, "Gerar com OpenAI (estimando…)");
-  const msg = h("span", { class: `small ${motivo ? "text-warn" : "muted"}` }, motivo ? ` ${motivo}` : "");
-  let est = null;
-  if (!motivo) estimar(pr, 1).then((r) => { est = r.por_imagem; b.textContent = `Gerar com OpenAI (estimativa ~${fmt(est)})`; })
-    .catch((e) => { b.disabled = true; b.textContent = "Gerar com OpenAI"; msg.className = "small text-bad"; msg.textContent = ` ${e.message}`; });
-  else b.textContent = "Gerar com OpenAI";
-  b.addEventListener("click", async () => {
-    if (est == null) return;
-    b.disabled = true;
-    try {
-      const e = escolhaDe(pr);
-      await confirmCost({ label: `Imagem · cena ${s.idx + 1} (${e.model}, ${QUALIDADES.find(([v]) => v === e.quality)?.[1] || e.quality})`, category: "imagem", estimateUsd: est, always: true });
-      msg.className = "small muted"; msg.textContent = " gerando… (até ~1 min)";
-      const trava = await travar(pr.id, `cena ${s.idx + 1}`);
-      let r;
-      try { r = await gerarUma(env, s, saveScenes); await trava.liberar("pronto"); }
-      catch (e) { await trava.liberar("erro", e.message); throw e; }
-      msg.className = "small text-ok"; msg.textContent = ` pronta (${r.custo_medido ? "custo medido" : "custo estimado"} ${fmt(r.cost_usd)}) · aguardando checagem`;
-      env.reload();
-    } catch (e) { msg.className = "small text-bad"; msg.textContent = ` ${e.message}`; b.disabled = false; }
-  });
-  return h("div", { class: "ai-actions" }, b, msg);
+  if (approved) return "";
+  const box = h("div", { class: "ai-actions" });
+  estadoRegeracao(pr, s).then((rg) => {
+    if (rg?.bloqueada) { box.replaceChildren(saidasBloqueio(pr, s)); return; }
+    const info = rg ? h("span", { class: "small muted" }, ` regeração ${rg.proxima} de ${MAX_REGENS}`) : "";
+    if (!status?.ativo) { if (rg && s.media?.check === "reprovada") box.replaceChildren(h("span", { class: "small muted" }, `Reprovada · próxima seria a regeração ${rg.proxima} de ${MAX_REGENS} (OpenAI desligada)`)); return; }
+    const motivo = !status.chave ? "OpenAI não configurado: falta a chave" : (rg?.motivo || motivoBloqueio(pr, s, status));
+    const rotulo = rg ? "Regerar com OpenAI" : "Gerar com OpenAI";
+    const b = h("button", { class: "btn-ghost bd-copy", type: "button", disabled: !!motivo, title: motivo || "" }, `${rotulo} (estimando…)`);
+    const msg = h("span", { class: `small ${motivo ? "text-warn" : "muted"}` }, motivo ? ` ${motivo}` : "");
+    let est = null;
+    if (!motivo) estimar(pr, 1).then((r) => { est = r.por_imagem; b.textContent = `${rotulo} (estimativa ~${fmt(est)})`; })
+      .catch((e) => { b.disabled = true; b.textContent = rotulo; msg.className = "small text-bad"; msg.textContent = ` ${e.message}`; });
+    else b.textContent = rotulo;
+    b.addEventListener("click", async () => {
+      if (est == null) return;
+      b.disabled = true;
+      try {
+        const e = escolhaDe(pr);
+        const qual = QUALIDADES.find(([v]) => v === e.quality)?.[1] || e.quality;
+        await confirmCost({ label: rg ? `Regerar imagem · cena ${s.idx + 1} · regeração ${rg.proxima} de ${MAX_REGENS} (${e.model}, ${qual})`
+          : `Imagem · cena ${s.idx + 1} (${e.model}, ${qual})`, category: "imagem", estimateUsd: est, always: true });
+        msg.className = "small muted"; msg.textContent = " gerando… (até ~1 min)";
+        const trava = await travar(pr.id, `cena ${s.idx + 1}`);
+        let r;
+        try { r = await gerarUma(env, s, saveScenes); await trava.liberar("pronto"); }
+        catch (e) { await trava.liberar("erro", e.message); throw e; }
+        msg.className = "small text-ok";
+        msg.textContent = ` pronta (${r.custo_medido ? "custo medido" : "custo estimado"} ${fmt(r.cost_usd)})${r.regeracao ? ` · regeração ${r.regens} de ${MAX_REGENS}` : ""} · aguardando checagem`;
+        env.reload();
+      } catch (e) { msg.className = "small text-bad"; msg.textContent = ` ${e.message}`; b.disabled = false; }
+    });
+    box.replaceChildren(b, info, msg);
+  }).catch((e) => box.replaceChildren(h("span", { class: "small text-bad" }, e.message)));
+  return box;
 }
 
 // ---------- trava: uma geração de imagem por produção (vale entre abas e computadores) ----------

@@ -1,4 +1,4 @@
--- 0043 (RASCUNHO, NÃO APLICAR sem o ok do usuário): contador de regerações de imagem de IA por cena (B4).
+-- 0043 (APLICADA em 21/12/2026): contador de regerações de imagem de IA por cena (B4).
 -- Só aditiva. A cena é identificada pela produção + hash da frase (o mesmo hash do nome do arquivo, Edge imagem v3),
 -- então o contador acompanha a cena mesmo se ela mudar de número; frase nova = cena nova = contador novo.
 -- Só a Edge "imagem" (service_role) grava; o dono só lê. Máximo de 3 REGERAÇÕES por cena: a primeira geração não conta
