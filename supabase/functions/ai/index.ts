@@ -310,7 +310,9 @@ Deno.serve(async (req) => {
     }
     const pid = Number((body.payload as Record<string, unknown> | undefined)?.production_id);
     if (Number.isInteger(pid) && pid > 0) {
-      const { data: pr } = await userDb.from("productions").select("id,channel_id").eq("id", pid).maybeSingle();
+      const { data: pr } = await userDb.from("productions").select("id,channel_id,deleted_at").eq("id", pid).maybeSingle();
+      // produção na Lixeira não gera nem gasta
+      if (pr?.deleted_at) return reply(409, { error: "produção na Lixeira: restaure antes de usar a IA" });
       if (pr) link = { production_id: pr.id, channel_id: pr.channel_id ?? null };
     }
     let params: unknown;

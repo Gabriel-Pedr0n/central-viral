@@ -64,8 +64,9 @@ Deno.serve(async (req) => {
       if (!prompt.trim()) throw new HttpError(400, "prompt de vídeo vazio");
       if (prompt.length > P.promptMax) throw new HttpError(400, `prompt com ${prompt.length} caracteres passa do limite de ${P.promptMax} (não é cortado sozinho)`);
       if (!sourcePath.startsWith(`${user.id}/`)) throw new HttpError(400, "imagem inválida");
-      const { data: pr } = await userDb.from("productions").select("id,channel_id,scenes").eq("id", pid).maybeSingle();
+      const { data: pr } = await userDb.from("productions").select("id,channel_id,scenes,deleted_at").eq("id", pid).maybeSingle();
       if (!pr || !((pr.scenes ?? [])[idx])) throw new HttpError(404, "cena não encontrada");
+      if (pr.deleted_at) throw new HttpError(409, "produção na Lixeira: restaure antes de gerar");
 
       const { data: preco } = await admin.from("api_prices").select("price_usd").eq("user_id", user.id).eq("provider", provider)
         .eq("model", model).eq("unit", "segundo").eq("variant", resolution).eq("active", true).maybeSingle();

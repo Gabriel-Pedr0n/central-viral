@@ -131,8 +131,9 @@ Deno.serve(async (req) => {
       const mime = body.image_mime === "image/png" ? "image/png" : "image/jpeg";
       if (!Number.isInteger(pid) || !Number.isInteger(idx) || idx < 0) throw new HttpError(400, "cena inválida");
       if (img.length < 1000 || img.length > 2_000_000) throw new HttpError(400, "imagem ausente ou grande demais (o portal reduz antes de enviar)");
-      const { data: pr } = await userDb.from("productions").select("id,channel_id,format,scenes,style_block").eq("id", pid).maybeSingle();
+      const { data: pr } = await userDb.from("productions").select("id,channel_id,format,scenes,style_block,deleted_at").eq("id", pid).maybeSingle();
       if (!pr) throw new HttpError(404, "produção não encontrada");
+      if (pr.deleted_at) throw new HttpError(409, "produção na Lixeira: restaure antes de usar a IA");
       const sc = ((pr.scenes ?? []) as Record<string, unknown>[])[idx];
       if (!sc) throw new HttpError(400, "cena inexistente");
       link = { production_id: pr.id, channel_id: pr.channel_id ?? null };
@@ -191,8 +192,9 @@ Deno.serve(async (req) => {
     if (!idxs.length || idxs.length > MAX_CENAS) throw new HttpError(400, `mande de 1 a ${MAX_CENAS} cenas`);
     if (campo && idxs.length !== 1) throw new HttpError(400, "\"Detalhar mais\" é uma cena por vez");
 
-    const { data: pr } = await userDb.from("productions").select("id,channel_id,format,scenes,visual_bible_id,style_block").eq("id", pid).maybeSingle();
+    const { data: pr } = await userDb.from("productions").select("id,channel_id,format,scenes,visual_bible_id,style_block,deleted_at").eq("id", pid).maybeSingle();
     if (!pr) throw new HttpError(404, "produção não encontrada");
+    if (pr.deleted_at) throw new HttpError(409, "produção na Lixeira: restaure antes de usar a IA");
     link = { production_id: pr.id, channel_id: pr.channel_id ?? null };
     const scenes = (pr.scenes ?? []) as Record<string, unknown>[];
     let bible: Record<string, unknown> | null = null;

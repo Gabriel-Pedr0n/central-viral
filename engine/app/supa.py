@@ -62,6 +62,8 @@ class UserSupabase:
         rows = r.json()
         if not rows:
             raise SupabaseError(404, "produção não encontrada")
+        if rows[0].get("deleted_at"):   # produção na Lixeira: o motor não monta, não narra, não gera nada
+            raise SupabaseError(409, "produção na Lixeira: restaure antes de usar o motor")
         return rows[0]
 
     def rpc(self, fn: str, args: dict):

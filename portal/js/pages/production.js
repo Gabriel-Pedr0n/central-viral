@@ -9,6 +9,7 @@ import { jobProgress, publicacaoLonga, stageRoteiroLongo } from "./production-lo
 import { loadSeal, stageChecador, stageSelo } from "./production-selo.js";
 import { stageEspecialistas } from "./production-experts.js";
 import { durationInfo, elevenEnabled, NARRATION_MODES, previewBlock, stageNarracaoPlug } from "./production-narration.js";
+import { avisoLixeira, listaComSelecao } from "./production-trash.js";
 import { buildDescription, creditEditor, DEFAULT_DISCLAIMER, loadDoc, sceneCreditOk, scriptChecks, stagePesquisa } from "./production-doc.js";
 
 // Ordem: Roteiro → Visual → Aprovar → Narração (upload) → Montagem → Publicação
@@ -37,8 +38,10 @@ async function patch(pid, data) {
 
 // ======================= lista + nova produção =======================
 async function renderList(main) {
+  const lixeira = ctx.params?.get("lixeira") === "1";
   const [{ data: prods }, { data: ideas }, { data: forms }, { data: chans }, { data: act }] = await Promise.all([
-    supabase.from("productions").select("id,title,stage_status,created_at,ai_cost_usd,tts_chars,narration").order("created_at", { ascending: false }).limit(50),
+    (() => { const q = supabase.from("productions").select("id,title,stage_status,created_at,ai_cost_usd,tts_chars,narration,deleted_at").order("created_at", { ascending: false }).limit(200);
+      return lixeira ? q.not("deleted_at", "is", null) : q.is("deleted_at", null); })(),
     supabase.from("saved_ideas").select("id,title,status").neq("status", "descartada").order("created_at", { ascending: false }).limit(200),
     supabase.from("formulas").select("id,name,kind").order("kind", { ascending: false }),
     supabase.from("my_channels").select("*").order("name"),
@@ -73,8 +76,7 @@ async function renderList(main) {
   });
 
   fill(main,
-    h("div", { class: "nf-summary muted" }, "Shorts verticais 9:16 a partir de uma ideia salva e de uma fórmula. O vídeo longo vem numa próxima etapa."),
-    h("div", { class: "card bd-form" },
+    !lixeira && h("div", { class: "card bd-form" },
       h("div", { class: "card-label" }, "Nova produção"),
       h("div", { class: "nf-filters" },
         h("label", { class: "nf-select pd-grow" }, h("span", {}, "Ideia"), ideaSel),
@@ -84,17 +86,18 @@ async function renderList(main) {
         h("label", { class: "nf-select" }, h("span", {}, "Modo visual"), modeSel),
         h("label", { class: "small pd-doc-toggle" }, docChk, " Documental com fontes (true crime / história real)")),
       h("div", { class: "ai-actions" }, btn), m),
-    channelsCard(chans || [], await elevenEnabled()),
-    h("h2", { class: "ai-group-title" }, "Produções"),
-    (prods || []).length
-      ? h("div", { class: "bd-list" }, prods.map((p) => h("a", { class: "bd-item pd-item", href: `#/producao?id=${p.id}` },
-          h("div", { class: "bd-item-body" },
-            h("div", { class: "bd-item-title" }, p.title),
-            h("div", { class: "pd-stages" }, STAGES.map(([k, l]) => h("span", { class: "small" }, `${l.split(" · ")[1]} `, statusPill(p.stage_status[k])))),
-            h("div", { class: "muted small" }, `${timeAgo(p.created_at, { withHours: true })} · IA ${fmtUsd(Number(p.ai_cost_usd))}`,
-              p.narration?.duration_s ? ` · ${Math.round(p.narration.duration_s)}s de áudio${p.narration.provisional ? " (provisório)" : ""}` : "",
-              p.tts_chars ? ` · ${fmtInt(p.tts_chars)} caracteres ElevenLabs` : "")))))
-      : h("div", { class: "nf-empty muted" }, "Nenhuma produção ainda."));
+    !lixeira && channelsCard(chans || [], await elevenEnabled()),
+    h("div", { class: "bd-section-head" }, h("h2", { class: "ai-group-title" }, lixeira ? "Lixeira" : "Produções"),
+      h("a", { class: "small link-gold", href: lixeira ? "#/producao" : "#/producao?lixeira=1" }, lixeira ? "← Voltar às produções" : "Lixeira")),
+    listaComSelecao({ prods: prods || [], lixeira, uid: ctx.session.user.id, reload: () => renderList(main),
+      item: (p) => h("a", { class: "bd-item pd-item", href: `#/producao?id=${p.id}` },
+        h("div", { class: "bd-item-body" },
+          h("div", { class: "bd-item-title" }, p.title),
+          h("div", { class: "pd-stages" }, STAGES.map(([k, l]) => h("span", { class: "small" }, `${l.split(" · ")[1]} `, statusPill(p.stage_status[k])))),
+          h("div", { class: "muted small" }, `${timeAgo(p.created_at, { withHours: true })} · IA ${fmtUsd(Number(p.ai_cost_usd))}`,
+            p.deleted_at ? ` · na Lixeira desde ${timeAgo(p.deleted_at, { withHours: true })}` : "",
+            p.narration?.duration_s ? ` · ${Math.round(p.narration.duration_s)}s de áudio${p.narration.provisional ? " (provisório)" : ""}` : "",
+            p.tts_chars ? ` · ${fmtInt(p.tts_chars)} caracteres ElevenLabs` : ""))) }));
 }
 
 function channelsCard(chans, eleven) {
@@ -161,6 +164,8 @@ async function renderDetail(main, pid) {
   clearTimeout(pollTimer);
   const { data: pr, error } = await supabase.from("productions").select("*").eq("id", pid).maybeSingle();
   if (error || !pr) { fill(main, h("div", { class: "nf-empty text-bad" }, error?.message || "Produção não encontrada.")); return; }
+  // na Lixeira: só o aviso com "Restaurar" (nenhuma etapa, nenhum botão que gere ou gaste)
+  if (pr.deleted_at) { fill(main, h("p", {}, h("a", { href: "#/producao", class: "link-gold small" }, "← Produções")), avisoLixeira(pr, () => renderDetail(main, pid)), h("h2", {}, pr.title)); return; }
   const [{ data: formula }, { data: channel }] = await Promise.all([
     pr.formula_id ? supabase.from("formulas").select("name,recipe").eq("id", pr.formula_id).maybeSingle() : { data: null },
     pr.channel_id ? supabase.from("my_channels").select("*").eq("id", pr.channel_id).maybeSingle() : { data: null },

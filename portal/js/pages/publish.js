@@ -41,7 +41,7 @@ export async function renderPublish(main) {
   const reload = () => renderPublish(main);
   const showAll = location.hash.includes("todas=1");
   const [{ data: prods, error }, { data: queue }] = await Promise.all([
-    supabase.from("productions").select("id,title,format,stage_status,publish,render,created_at,channel_id,my_channels(name)").order("created_at", { ascending: false }).limit(100),
+    supabase.from("productions").select("id,title,format,stage_status,publish,render,created_at,channel_id,my_channels(name)").is("deleted_at", null).order("created_at", { ascending: false }).limit(100),
     supabase.from("post_queue").select("production_id,status,scheduled_at,posted_at").neq("status", "cancelado"),
   ]);
   if (error) { fill(main, h("p", { class: "text-bad" }, error.message)); return; }

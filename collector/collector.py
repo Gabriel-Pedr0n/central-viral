@@ -542,8 +542,9 @@ def track_my_channels(db: DB, yt: YouTube, known: dict, stats: dict) -> None:
 def track_posts(db: DB, yt: YouTube, stats: dict) -> None:
     """Fila de postagem: lê views/curtidas/comentários dos vídeos postados nos últimos 90 dias."""
     now = utcnow()
-    rows = db.select("post_queue", select="id,user_id,video_id,posted_at", status="eq.postado",
-                     track_until=f"gte.{iso(now)}")
+    # produção na Lixeira não gasta cota: o acompanhamento para (volta sozinho se ela for restaurada)
+    rows = db.select("post_queue", select="id,user_id,video_id,posted_at,productions!inner(deleted_at)", status="eq.postado",
+                     track_until=f"gte.{iso(now)}", **{"productions.deleted_at": "is.null"})
     rows = [r for r in rows if r.get("video_id")]
     stats["fila"] = len(rows)
     if not rows:

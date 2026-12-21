@@ -245,7 +245,7 @@ function renderHome(main) {
 
   // botão principal: continuar a produção mais recente (sem produção: criar)
   const cont = h("a", { class: "btn-gold btn-primary", href: "#/producao" }, "Criar produção →");
-  supabase.from("productions").select("id,title").order("updated_at", { ascending: false }).limit(1)
+  supabase.from("productions").select("id,title").is("deleted_at", null).order("updated_at", { ascending: false }).limit(1)
     .then(({ data }) => { const p = data?.[0]; if (p) { cont.href = `#/producao?id=${p.id}`; cont.textContent = `Continuar produção: ${p.title || "#" + p.id} →`; } });
   fill(main,
     h("div", { class: "ai-actions" }, cont),

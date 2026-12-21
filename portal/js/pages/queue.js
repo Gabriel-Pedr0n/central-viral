@@ -91,7 +91,7 @@ export async function renderQueue(main) {
       open, m);
   };
 
-  const { data: ready } = await supabase.from("productions").select("id,title,format").order("id", { ascending: false });
+  const { data: ready } = await supabase.from("productions").select("id,title,format").is("deleted_at", null).order("id", { ascending: false });
   const inQueue = new Set((rows || []).map((q) => q.production_id));
   const am = msgBox();
   const pick = h("select", { class: "nf-search" }, h("option", { value: "" }, "Escolha uma produção…"),

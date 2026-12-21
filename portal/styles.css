@@ -684,3 +684,11 @@ a.vv-title:hover { color: var(--gold); }
 @media (max-width: 720px) { .pd-diff { grid-template-columns: 1fr; } }
 .pd-diff del { background: rgba(224, 82, 82, .22); text-decoration: line-through; }
 .pd-diff ins { background: rgba(80, 200, 120, .22); text-decoration: none; }
+
+/* seleção na lista de produções (Excluir / Lixeira) */
+.pd-sel-row { display: flex; align-items: stretch; gap: 8px; }
+.pd-sel-row > .bd-item { flex: 1; min-width: 0; }
+.pd-sel-cb { display: flex; align-items: center; padding: 0 4px; cursor: pointer; }
+.pd-sel-cb input { width: 18px; height: 18px; }
+.btn-danger { background: #b4232c !important; color: #fff !important; border: 0 !important; }
+.btn-danger:disabled { opacity: .45; }
