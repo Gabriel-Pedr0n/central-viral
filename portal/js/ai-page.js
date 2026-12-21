@@ -28,7 +28,7 @@ export function renderAIPage(main, cfg) {
 
   // títulos já salvos por esta ferramenta (para o botão já nascer "✓ Salva" e evitar duplicata)
   const savedTitles = new Set();
-  const savedReady = supabase.from("saved_ideas").select("title").eq("source", cfg.feature).limit(1000)
+  const savedReady = supabase.from("saved_ideas").select("title").eq("source", cfg.feature).is("deleted_at", null).limit(1000)
     .then(({ data }) => (data || []).forEach((r) => savedTitles.add(r.title)));
 
   async function saveIdea(idea) {

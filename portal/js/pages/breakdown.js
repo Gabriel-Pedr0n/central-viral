@@ -97,7 +97,7 @@ async function renderHome(main) {
     list);
 
   const { data } = await supabase.from("breakdowns")
-    .select("id,title,channel_title,thumbnail_url,parts,status,step,niche,cost_usd,created_at,target_type")
+    .select("id,title,channel_title,thumbnail_url,parts,status,step,niche,cost_usd,created_at,target_type").is("deleted_at", null)
     .order("created_at", { ascending: false }).limit(100);
   const rows = data || [];
   const niches = [...new Set(rows.map((r) => r.niche).filter(Boolean))];
@@ -173,17 +173,19 @@ function backLink() {
 }
 
 function removeButton(id) {
-  const btn = h("button", { class: "btn-ghost si-remove", type: "button" }, "Apagar");
+  const btn = h("button", { class: "btn-ghost si-remove", type: "button" }, "Mover para a Lixeira");
   let armed = null;
   btn.addEventListener("click", async () => {
     if (!armed) {
       btn.textContent = "Confirmar";
       btn.classList.add("armed");
-      armed = setTimeout(() => { armed = null; btn.textContent = "Apagar"; btn.classList.remove("armed"); }, 4000);
+      armed = setTimeout(() => { armed = null; btn.textContent = "Mover para a Lixeira"; btn.classList.remove("armed"); }, 4000);
       return;
     }
-    const { error } = await supabase.from("breakdowns").delete().eq("id", id);
-    if (error) { btn.textContent = "Erro"; return; }
+    // vai para a Lixeira (reversível); o banco recusa se a análise estiver em andamento
+    const { data: lx, error } = await supabase.rpc("item_lixeira", { p_tipo: "desmonte", p_ids: [id], p_lixeira: true });
+    const recusa = error?.message || lx?.recusados?.[0]?.motivo;
+    if (recusa) { btn.textContent = `Não dá: ${recusa}`; return; }
     location.hash = "#/desmontar-video";
   });
   return btn;

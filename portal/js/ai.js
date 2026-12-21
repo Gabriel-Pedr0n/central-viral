@@ -48,6 +48,6 @@ export async function callAIPayload(feature, payload, { force = false } = {}) {
 /** Último resultado salvo dessa ferramenta (para mostrar ao abrir a tela, sem custo). */
 export async function lastResult(feature) {
   const { data } = await supabase.from("ai_results").select("output,params,created_at,model")
-    .eq("feature", feature).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    .eq("feature", feature).is("deleted_at", null).order("created_at", { ascending: false }).limit(1).maybeSingle();
   return data;
 }

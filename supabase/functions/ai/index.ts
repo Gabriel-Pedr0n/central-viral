@@ -403,8 +403,9 @@ Deno.serve(async (req) => {
     const noStore = LAB_NO_STORE.has(feature);
     // cache
     if (!force && !noStore) {
+      // resultado na Lixeira não serve de cache (a pergunta é refeita e paga; o novo resultado sai da Lixeira)
       const { data: hit } = await admin.from("ai_results").select("id,output,created_at,model")
-        .eq("user_id", user.id).eq("feature", feature).eq("input_hash", inputHash).maybeSingle();
+        .eq("user_id", user.id).eq("feature", feature).eq("input_hash", inputHash).is("deleted_at", null).maybeSingle();
       if (hit) {
         await log({ status: "cache", result_id: hit.id });
         return reply(200, { status: "ok", from_cache: true, output: hit.output, created_at: hit.created_at, cost_usd: 0, model: hit.model, sample_size: sampleSize });
@@ -468,7 +469,7 @@ Deno.serve(async (req) => {
     }
     const { data: saved, error: saveErr } = await admin.from("ai_results").upsert({
       user_id: user.id, feature, input_hash: inputHash, params, output, model: resp.model, prompt_version: PROMPT_VERSION,
-      created_at: new Date().toISOString(),
+      created_at: new Date().toISOString(), deleted_at: null,   // resultado pago sempre fica gravado e visível
     }, { onConflict: "user_id,feature,input_hash" }).select("id,created_at").single();
     if (saveErr) console.error("falha ao salvar cache", saveErr.message);
     await log({ status: "ok", ...tokens, cost_usd: cost, result_id: saved?.id ?? null });

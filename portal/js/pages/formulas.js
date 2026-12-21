@@ -67,11 +67,14 @@ function card(f) {
 
   const actions = [useBtn, verBtn, adaptBtn];
   if (isMine) {
-    const del = h("button", { class: "btn-ghost si-remove", type: "button" }, "Apagar");
+    const del = h("button", { class: "btn-ghost si-remove", type: "button" }, "Mover para a Lixeira");
     let armed = null;
     del.addEventListener("click", async () => {
-      if (!armed) { del.textContent = "Confirmar"; del.classList.add("armed"); armed = setTimeout(() => { armed = null; del.textContent = "Apagar"; del.classList.remove("armed"); }, 4000); return; }
-      await supabase.from("formulas").delete().eq("id", f.id);
+      if (!armed) { del.textContent = "Confirmar"; del.classList.add("armed"); armed = setTimeout(() => { armed = null; del.textContent = "Mover para a Lixeira"; del.classList.remove("armed"); }, 4000); return; }
+      // vai para a Lixeira (reversível); o banco recusa se a fórmula estiver em uso
+      const { data: lx, error } = await supabase.rpc("item_lixeira", { p_tipo: "formula", p_ids: [f.id], p_lixeira: true });
+      const recusa = error?.message || lx?.recusados?.[0]?.motivo;
+      if (recusa) { del.textContent = `Não dá: ${recusa}`; return; }
       if (isActive) await setActive(null); else load();
     });
     actions.push(del);
@@ -86,8 +89,8 @@ function card(f) {
 
 async function load() {
   const [{ data, error }, { data: bks }] = await Promise.all([
-    supabase.from("formulas").select("*").order("origin").order("created_at", { ascending: false }),
-    supabase.from("breakdowns").select("niche").not("niche", "is", null).order("created_at", { ascending: false }).limit(100),
+    supabase.from("formulas").select("*").is("deleted_at", null).order("origin").order("created_at", { ascending: false }),
+    supabase.from("breakdowns").select("niche").is("deleted_at", null).not("niche", "is", null).order("created_at", { ascending: false }).limit(100),
   ]);
   if (error) { fill(els.grid, h("div", { class: "nf-empty text-bad" }, error.message)); return; }
   niches = [...new Set([...(bks || []).map((b) => b.niche), ...data.map((f) => f.niche).filter(Boolean)])];

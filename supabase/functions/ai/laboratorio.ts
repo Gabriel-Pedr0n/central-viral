@@ -90,8 +90,9 @@ function parseFrames(raw: unknown, max: number) {
 async function sheetOf(db: SupabaseClient, id: unknown) {
   const sid = Number(id);
   if (!Number.isInteger(sid) || sid <= 0) throw new PayloadError(400, "ficha inválida");
-  const { data } = await db.from("dna_sheets").select("id,kind,video_id,title,channel_title,sheet,metrics,ideas,updated_at").eq("id", sid).maybeSingle();
+  const { data } = await db.from("dna_sheets").select("id,kind,video_id,title,channel_title,sheet,metrics,ideas,updated_at,deleted_at").eq("id", sid).maybeSingle();
   if (!data) throw new PayloadError(404, "ficha não encontrada");
+  if (data.deleted_at) throw new PayloadError(409, "a Ficha DNA está na Lixeira: restaure antes de usar");
   if (!data.sheet) throw new PayloadError(409, "a ficha ainda não está pronta");
   return data;
 }

@@ -30,7 +30,7 @@ function saveFilter() {
 
 async function load() {
   fill(els.grid, h("div", { class: "nf-empty muted" }, "Carregando ideias…"));
-  const { data, error } = await supabase.from("saved_ideas").select("*")
+  const { data, error } = await supabase.from("saved_ideas").select("*").is("deleted_at", null)
     .order("created_at", { ascending: false }).limit(1000);
   if (error) {
     console.error(error);
@@ -114,19 +114,21 @@ function card(idea) {
   });
 
   // remoção em 2 cliques (sem diálogo do navegador)
-  const remove = h("button", { class: "btn-ghost si-remove", type: "button" }, "Remover");
+  const remove = h("button", { class: "btn-ghost si-remove", type: "button" }, "Mover para a Lixeira");
   let armed = null;
   remove.addEventListener("click", async () => {
     if (!armed) {
       remove.textContent = "Confirmar remoção";
       remove.classList.add("armed");
-      armed = setTimeout(() => { armed = null; remove.textContent = "Remover"; remove.classList.remove("armed"); }, 4000);
+      armed = setTimeout(() => { armed = null; remove.textContent = "Mover para a Lixeira"; remove.classList.remove("armed"); }, 4000);
       return;
     }
     clearTimeout(armed);
     remove.disabled = true;
-    const { error } = await supabase.from("saved_ideas").delete().eq("id", idea.id);
-    if (error) { console.error(error); remove.disabled = false; remove.textContent = "Erro — tentar de novo"; return; }
+    // vai para a Lixeira (reversível); o banco recusa se a ideia estiver em uso por uma produção
+    const { data: lx, error } = await supabase.rpc("item_lixeira", { p_tipo: "ideia", p_ids: [idea.id], p_lixeira: true });
+    const recusa = lx?.recusados?.[0]?.motivo;
+    if (error || recusa) { console.error(error || recusa); remove.disabled = false; remove.textContent = recusa ? `Não dá: ${recusa}` : "Erro — tentar de novo"; return; }
     ideas = ideas.filter((i) => i.id !== idea.id);
     render();
   });

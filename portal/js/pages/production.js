@@ -43,8 +43,8 @@ async function renderList(main) {
   const [{ data: prods }, { data: ideas }, { data: forms }, { data: chans }, { data: act }] = await Promise.all([
     (() => { const q = supabase.from("productions").select("id,title,stage_status,created_at,ai_cost_usd,tts_chars,narration,deleted_at").order("created_at", { ascending: false }).limit(200);
       return lixeira ? q.not("deleted_at", "is", null) : q.is("deleted_at", null); })(),
-    supabase.from("saved_ideas").select("id,title,status").neq("status", "descartada").order("created_at", { ascending: false }).limit(200),
-    supabase.from("formulas").select("id,name,kind").order("kind", { ascending: false }),
+    supabase.from("saved_ideas").select("id,title,status").neq("status", "descartada").is("deleted_at", null).order("created_at", { ascending: false }).limit(200),
+    supabase.from("formulas").select("id,name,kind").is("deleted_at", null).order("kind", { ascending: false }),
     supabase.from("my_channels").select("*").order("name"),
     supabase.from("settings").select("value").eq("key", "formula.ativa").maybeSingle(),
   ]);

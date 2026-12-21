@@ -45,8 +45,10 @@ export async function prepareFormula(feature: FormulaFeature, raw: unknown, db: 
     const niche = str(p.niche, 200);
     if (!Number.isInteger(id) || id <= 0) throw new PayloadError(400, "fórmula inválida");
     if (niche.length < 3) throw new PayloadError(400, "informe o seu nicho");
-    const { data: f } = await db.from("formulas").select(FIELDS).eq("id", id).maybeSingle();
+    const { data: f } = await db.from("formulas").select(`${FIELDS},deleted_at`).eq("id", id).maybeSingle();
     if (!f) throw new PayloadError(404, "fórmula não encontrada");
+    if (f.deleted_at) throw new PayloadError(409, "a fórmula está na Lixeira: restaure antes de usar");
+    delete (f as Record<string, unknown>).deleted_at;
     const { id: _i, updated_at, ...base } = f;
     return {
       params: { formula_id: id, niche },
@@ -69,8 +71,9 @@ export async function prepareFormula(feature: FormulaFeature, raw: unknown, db: 
   const id = Number(p.breakdown_id);
   if (!Number.isInteger(id) || id <= 0) throw new PayloadError(400, "desmonte inválido");
   const { data: b } = await db.from("breakdowns")
-    .select("id,title,channel_title,niche,status,result,cuts,transcript_info,metadata,updated_at").eq("id", id).maybeSingle();
+    .select("id,title,channel_title,niche,status,result,cuts,transcript_info,metadata,updated_at,deleted_at").eq("id", id).maybeSingle();
   if (!b) throw new PayloadError(404, "desmonte não encontrado");
+  if (b.deleted_at) throw new PayloadError(409, "o desmonte está na Lixeira: restaure antes de usar");
   if (b.status !== "pronto") throw new PayloadError(409, "o desmonte ainda não terminou");
   const res = (b.result ?? {}) as Record<string, { output?: unknown }>;
   const parts = Object.fromEntries(Object.entries(res).filter(([, v]) => v?.output).map(([k, v]) => [k, v.output]));

@@ -31,8 +31,8 @@ export async function renderChannels(main) {
   const reload = () => renderChannels(main);
   const [{ data: chans, error }, { data: bibles }, { data: formulas }] = await Promise.all([
     supabase.from("my_channels").select("*"),
-    supabase.from("visual_bibles").select("id,name").order("id", { ascending: false }),
-    supabase.from("formulas").select("id,name").order("id", { ascending: false }),
+    supabase.from("visual_bibles").select("id,name").is("deleted_at", null).order("id", { ascending: false }),
+    supabase.from("formulas").select("id,name").is("deleted_at", null).order("id", { ascending: false }),
   ]);
   if (error) { fill(main, h("p", { class: "text-bad" }, error.message)); return; }
   const hasArchive = (chans || []).some((c) => "archived_at" in c);

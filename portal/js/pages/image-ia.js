@@ -153,34 +153,59 @@ export async function travar(pid, tipo) {
 }
 
 // ---------- recuperação: imagem gerada (paga) que ficou fora da cena volta sem pagar de novo ----------
-// Arquivos img_ia_NN_<tempo>.png da pasta da produção que nenhuma cena usa (nem no histórico) são religados à cena NN
-// se ela estiver sem imagem e sem reaproveitamento. Nada é apagado.
+// Arquivos img_ia_NN_<tempo>[_<hash da frase>].png da pasta da produção que nenhuma cena usa (nem no histórico, nem na
+// reserva) são religados à cena NN só se a FRASE da cena for a mesma de quando a imagem foi gerada (hash no nome) e a
+// cena estiver sem imagem e sem reaproveitamento. Frase mudou (ou arquivo antigo sem hash): a imagem vai para
+// publish.imagens_reserva (serve de fundo de thumb ou para reaproveitar). Nada é apagado.
+async function fraseHash(frase) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(frase ?? "").trim()));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 8);
+}
 export async function reconciliar(env, saveScenes) {
   const pr = env.pr;
   const { data: files, error } = await supabase.storage.from("producoes").list(`${env.uid}/${pr.id}`, { limit: 1000 });
   if (error || !files?.length) return 0;
-  const { data: fresh } = await supabase.from("productions").select("scenes").eq("id", pr.id).single();
+  const { data: fresh } = await supabase.from("productions").select("scenes,publish").eq("id", pr.id).single();
   const scenes = fresh?.scenes || [];
-  const usados = new Set(scenes.flatMap((s) => [s.media?.path, ...(Array.isArray(s.media_hist) ? s.media_hist.map((x) => x.path) : [])]).filter(Boolean));
+  const reserva = Array.isArray(fresh?.publish?.imagens_reserva) ? fresh.publish.imagens_reserva : [];
+  const usados = new Set([
+    ...scenes.flatMap((s) => [s.media?.path, ...(Array.isArray(s.media_hist) ? s.media_hist.map((x) => x.path) : [])]),
+    ...reserva.map((x) => x?.path)].filter(Boolean));
   const porCena = {};
   for (const f of files) {
-    const m = /^img_ia_(\d{2,})_(\d+)\.png$/.exec(f.name);
+    const m = /^img_ia_(\d{2,})_(\d+)(?:_([0-9a-f]{8}))?\.png$/.exec(f.name);
     if (!m) continue;
     const path = `${env.uid}/${pr.id}/${f.name}`;
     if (usados.has(path)) continue;
     const idx = Number(m[1]), t = Number(m[2]);
-    if (!porCena[idx] || porCena[idx].t < t) porCena[idx] = { path, t };
+    (porCena[idx] ||= []).push({ path, t, hash: m[3] || null });
   }
-  const updates = {};
-  for (const s of scenes) {
-    const achado = porCena[s.idx];
-    if (!achado || s.media?.path || s.reuse_of != null) continue;
-    const [w, hh] = (aspectDe(pr) === "9:16" ? "864x1536" : "1536x864").split("x").map(Number);
-    updates[s.idx] = { media: { path: achado.path, kind: "image", provider: "openai", source_type: "ia", license: "gerada por IA", w, h: hh,
-      check: "pendente", recuperada: true, gerada_em: new Date(achado.t).toISOString() },
-      prompt_en: s.prompt_en || imagePromptOf(pr, s).texto };
+  const updates = {}; const novaReserva = [];
+  const [w, hh] = (aspectDe(pr) === "9:16" ? "864x1536" : "1536x864").split("x").map(Number);
+  for (const [k, lista] of Object.entries(porCena)) {
+    lista.sort((a, b) => b.t - a.t);   // a mais nova primeiro
+    const s = scenes.find((x) => x.idx === Number(k));
+    const hAtual = s ? await fraseHash(s.frase) : null;
+    lista.forEach((achado, i) => {
+      const podeReligar = i === 0 && s && !s.media?.path && s.reuse_of == null && achado.hash && achado.hash === hAtual;
+      if (podeReligar) {
+        updates[s.idx] = { media: { path: achado.path, kind: "image", provider: "openai", source_type: "ia", license: "gerada por IA", w, h: hh,
+          check: "pendente", recuperada: true, gerada_em: new Date(achado.t).toISOString() },
+          prompt_en: s.prompt_en || imagePromptOf(pr, s).texto };
+      } else {
+        novaReserva.push({ path: achado.path, kind: "image", source_type: "ia", cena_antiga: Number(k), gerada_em: new Date(achado.t).toISOString(),
+          guardada_em: new Date().toISOString(),
+          motivo: !s ? "a cena não existe mais" : !achado.hash ? "arquivo antigo sem a frase de origem" : achado.hash !== hAtual ? "a frase da cena mudou" : "a cena já tem imagem" });
+      }
+    });
   }
   const n = Object.keys(updates).length;
   if (n) await saveScenes(pr.id, updates);
-  return n;
+  if (novaReserva.length) {
+    const { data: f2 } = await supabase.from("productions").select("publish").eq("id", pr.id).single();
+    const atual = Array.isArray(f2?.publish?.imagens_reserva) ? f2.publish.imagens_reserva : [];
+    const add = novaReserva.filter((r) => !atual.some((a) => a?.path === r.path));
+    if (add.length) await supabase.from("productions").update({ publish: { ...(f2?.publish || {}), imagens_reserva: [...atual, ...add] } }).eq("id", pr.id);
+  }
+  return n + novaReserva.length;
 }

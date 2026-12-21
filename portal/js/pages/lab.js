@@ -278,7 +278,7 @@ export async function renderLab(main, ctx) {
   fill(main, h("div", { class: "nf-empty muted" }, "Carregando…"));
   if (video && VIDEO_ID.test(video)) return renderVideo(main, video);
   if (canal && CHANNEL_ID.test(canal)) return renderChannel(main, canal);
-  const { data: rows } = await supabase.from("dna_sheets").select("id,kind,video_id,channel_id,title,status,cost_usd,created_at,updated_at")
+  const { data: rows } = await supabase.from("dna_sheets").select("id,kind,video_id,channel_id,title,status,cost_usd,created_at,updated_at").is("deleted_at", null)
     .order("created_at", { ascending: false }).limit(30);
   fill(main,
     h("div", { class: "card soon" },

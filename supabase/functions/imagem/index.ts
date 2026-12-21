@@ -24,6 +24,11 @@ async function setting(admin: SupabaseClient, userId: string, key: string) {
   const { data } = await admin.from("settings").select("value").eq("user_id", userId).eq("key", key).maybeSingle();
   return data?.value?.value;
 }
+// 8 primeiros caracteres do sha256 da frase da cena: vão no nome do arquivo para a recuperação saber se a frase mudou
+async function fraseHash(frase: unknown) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(frase ?? "").trim()));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 8);
+}
 const keyOf = (provider: string) => Deno.env.get(PROVIDERS[provider]?.secret ?? "")?.trim() || "";
 
 async function price(admin: SupabaseClient, uid: string, provider: string, model: string, unit: string, variant: string) {
@@ -128,7 +133,8 @@ Deno.serve(async (req) => {
           production_title: `produção #${pid} (excluída durante a geração)` });
         if (ins2) console.error("ai_usage não gravou", insErr.message, ins2.message);
       }
-      const path = `${user.id}/${pid}/img_ia_${String(idx).padStart(2, "0")}_${Date.now()}.png`;
+      const fh = await fraseHash((pr.scenes ?? [])[idx]?.frase);
+      const path = `${user.id}/${pid}/img_ia_${String(idx).padStart(2, "0")}_${Date.now()}_${fh}.png`;
       const { error: upErr } = await admin.storage.from("producoes").upload(path, g.bytes, { contentType: g.mime, upsert: false });
       if (upErr) throw new HttpError(500, `imagem gerada, mas não consegui guardar: ${upErr.message}`);
       return reply(200, { path, mime: g.mime, size, model, quality, provider, est_usd: est, cost_usd: custo, custo_medido: medido, usage: g.usage });

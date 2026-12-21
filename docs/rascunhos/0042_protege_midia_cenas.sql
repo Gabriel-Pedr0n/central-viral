@@ -1,11 +1,13 @@
 -- 0042 (RASCUNHO, NÃO APLICAR sem o ok do usuário): protege no banco as imagens de IA (pagas) das cenas.
--- Qualquer gravação de productions.scenes (portal, Edge, motor, tela com cópia antiga) passa por aqui:
---  a) cena que tinha imagem de IA e chega SEM imagem e sem reaproveitamento, sem a imagem no histórico
---     → a referência volta (era uma gravação a partir de cópia antiga);
---  b) cena cuja imagem de IA foi trocada por outra sem ir para o histórico → a antiga entra em media_hist;
---  c) cena que sumiu do roteiro levando imagem de IA → a imagem vai para publish.imagens_reserva (nada se perde).
+-- Vale para qualquer gravação de productions.scenes (portal, Edge, motor ou tela com cópia antiga). Só imagens de IA
+-- (media.source_type = 'ia'); upload e web seguem como hoje. Nenhum dado é apagado.
+--  a) a cena chega SEM imagem, sem reaproveitamento e com a MESMA frase, e a imagem de IA não foi para o histórico
+--     → a referência volta para a cena (era uma gravação a partir de cópia antiga);
+--  b) a cena chega sem imagem mas a FRASE MUDOU (ou passou a reaproveitar outra cena)
+--     → a imagem não volta para a cena: vai para publish.imagens_reserva (fundo de thumb ou reaproveitar depois);
+--  c) a imagem de IA foi trocada por outra sem ir para o histórico → a antiga entra em media_hist da cena;
+--  d) a cena sumiu do roteiro levando imagem de IA → a imagem vai para publish.imagens_reserva.
 -- Remover de propósito continua possível: o portal põe a imagem em media_hist antes (já faz isso desde a B2).
--- Só imagens de IA (media.source_type = 'ia'); upload/web seguem como hoje. Nenhum dado é apagado.
 create or replace function public.productions_protege_midia()
 returns trigger language plpgsql set search_path = public as $$
 declare
@@ -15,15 +17,22 @@ begin
   if old.scenes is null or new.scenes is null then return new; end if;
   reserva0 := reserva;
   for n in select value from jsonb_array_elements(new.scenes) loop
+    o := null;
     select value into o from jsonb_array_elements(old.scenes) where value ->> 'idx' = n ->> 'idx' limit 1;
     p := o -> 'media' ->> 'path';
     if p is not null and o -> 'media' ->> 'source_type' = 'ia' and coalesce(n -> 'media' ->> 'path', '') <> p then
       hist := coalesce(n -> 'media_hist', '[]'::jsonb);
       if not exists (select 1 from jsonb_array_elements(hist) h where h ->> 'path' = p) then
-        if coalesce(n -> 'media' ->> 'path', '') = '' and coalesce(n ->> 'reuse_of', '') = '' then
-          n := jsonb_set(n, '{media}', o -> 'media');                                                  -- (a)
+        if coalesce(n -> 'media' ->> 'path', '') = '' then
+          if coalesce(n ->> 'reuse_of', '') = '' and coalesce(n ->> 'frase', '') = coalesce(o ->> 'frase', '') then
+            n := jsonb_set(n, '{media}', o -> 'media');                                                            -- (a)
+          elsif not exists (select 1 from jsonb_array_elements(reserva) r where r ->> 'path' = p) then
+            reserva := reserva || jsonb_build_array((o -> 'media') || jsonb_build_object(
+              'cena_antiga', o -> 'idx', 'guardada_em', now(),
+              'motivo', case when coalesce(n ->> 'reuse_of', '') <> '' then 'a cena passou a reaproveitar outra' else 'a frase da cena mudou' end));  -- (b)
+          end if;
         else
-          n := jsonb_set(n, '{media_hist}', hist || jsonb_build_array((o -> 'media') || jsonb_build_object('substituida_em', now())));  -- (b)
+          n := jsonb_set(n, '{media_hist}', hist || jsonb_build_array((o -> 'media') || jsonb_build_object('substituida_em', now())));  -- (c)
         end if;
       end if;
     end if;
@@ -33,7 +42,8 @@ begin
            where value -> 'media' ->> 'source_type' = 'ia' and value -> 'media' ->> 'path' is not null
              and not exists (select 1 from jsonb_array_elements(new.scenes) y where y.value ->> 'idx' = x.value ->> 'idx') loop
     if not exists (select 1 from jsonb_array_elements(reserva) r where r ->> 'path' = o -> 'media' ->> 'path') then
-      reserva := reserva || jsonb_build_array((o -> 'media') || jsonb_build_object('cena_antiga', o -> 'idx', 'guardada_em', now()));   -- (c)
+      reserva := reserva || jsonb_build_array((o -> 'media') || jsonb_build_object(
+        'cena_antiga', o -> 'idx', 'guardada_em', now(), 'motivo', 'a cena não existe mais'));            -- (d)
     end if;
   end loop;
   new.scenes := novo;
