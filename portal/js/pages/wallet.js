@@ -189,6 +189,16 @@ export async function renderWallet(main, ctx) {
         p.cats.filter((c) => LIMIT_KEYS[c] && (p.id !== "google" || c !== "texto")).map(limitRow),
         detalhes("Preços usados na estimativa (com fonte e data)", priceTable(p)));
     })),
+    // B5: só informação. A trava de US$ 2 é por lote (segunda confirmação no "Gerar todas"); o acumulado não pede nada.
+    h("div", { class: "card settings-card" },
+      h("div", { class: "card-label" }, "Imagens por produção (acumulado)"),
+      (prods || []).some((p) => Number(p.imagem_usd) > 0)
+        ? h("ul", { class: "ai-list small" }, prods.filter((p) => Number(p.imagem_usd) > 0)
+            .sort((a, b) => Number(b.imagem_usd) - Number(a.imagem_usd))
+            .map((p) => h("li", {}, h("a", { href: `#/producao?id=${p.production_id}`, class: "link-gold" }, p.title),
+              ` · imagens: ${fmtUsd(Number(p.imagem_usd))}`)))
+        : h("p", { class: "small muted" }, "Nenhuma imagem paga ainda."),
+      h("p", { class: "small muted" }, "Só informação. Lote de imagens acima de US$ 2 pede uma segunda confirmação (você digita o nº de imagens).")),
     detalhes("Histórico: gasto por produção e por canal", h("div", { class: "card settings-card" },
       h("div", { class: "card-label" }, "Gasto por produção"),
       (prods || []).length
