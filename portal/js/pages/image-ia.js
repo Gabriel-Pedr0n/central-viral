@@ -2,15 +2,19 @@
 // - Só aparece com o interruptor imagem_ia.openai.ativo ligado (Carteira → Conexões de IA). Sem chave: botão desabilitado
 //   com "OpenAI não configurado: falta a chave" e nenhuma chamada externa.
 // - O prompt enviado é EXATAMENTE o "prompt completo da IMAGEM" da cena (imagePromptOf = mesmo texto do botão Copiar).
-// - Modelo e qualidade por produção em productions.publish.imagem_ia = {model, quality} (padrão gpt-image-2, média).
+// - Modelo e qualidade por produção em productions.publish.imagem_ia = {model, quality} (padrão gpt-image-2.6-flare, média).
+//   Produções com gpt-image-2 salvo passam a usar o flare (o gpt-image-2 é descontinuado: desligamento em 10/02/2027).
+// - Estimativa por imagem marcada como "estimativa"; o custo registrado vem dos tokens medidos.
 // - Cada imagem gerada entra na cena como "aguardando checagem" (media.check = "pendente"), marcada como IA
 //   (source_type "ia", provider "openai") e com o prompt enviado gravado em prompt_en (o Selo conta como conteúdo de IA).
 import { supabase } from "../supabase.js";
 import { h } from "../dom.js";
 import { confirmCost } from "./wallet.js";
 import { imagePromptOf } from "./scene-prompts.js";
+import { marcarGerando } from "./production-trash.js";
 
-export const MODELOS = [["gpt-image-2", "gpt-image-2 (padrão)"], ["gpt-image-2.6-flare", "gpt-image-2.6-flare (custo pelos tokens)"]];
+export const MODELOS = [["gpt-image-2.6-flare", "gpt-image-2.6-flare (padrão)"]];
+export const PADRAO = "gpt-image-2.6-flare";
 export const QUALIDADES = [["low", "baixa"], ["medium", "média (padrão)"], ["high", "alta"]];
 const fmt = (v) => `US$ ${Number(v).toFixed(3).replace(".", ",")}`;
 
@@ -29,7 +33,8 @@ export async function imagemStatus(force = false) {
   return statusCache;
 }
 
-export const escolhaDe = (pr) => ({ model: pr.publish?.imagem_ia?.model || "gpt-image-2", quality: pr.publish?.imagem_ia?.quality || "medium" });
+// o gpt-image-2 salvo antes vira o flare (descontinuado); só o flare é oferecido
+export const escolhaDe = (pr) => ({ model: PADRAO, quality: pr.publish?.imagem_ia?.quality || "medium" });
 export const aspectDe = (pr) => (pr.format === "shorts" ? "9:16" : "16:9");
 
 export const estimar = (pr, n = 1) => {
@@ -52,8 +57,12 @@ export async function gerarUma(env, s, saveScenes) {
   const pr = env.pr;
   const e = escolhaDe(pr);
   const prompt = imagePromptOf(pr, s).texto;
-  const r = await invoke({ action: "gerar", provider: "openai", model: e.model, quality: e.quality, aspect: aspectDe(pr),
-    production_id: pr.id, scene_idx: s.idx, prompt });
+  marcarGerando(pr.id, true);   // trava a exclusão desta produção enquanto gera
+  let r;
+  try {
+    r = await invoke({ action: "gerar", provider: "openai", model: e.model, quality: e.quality, aspect: aspectDe(pr),
+      production_id: pr.id, scene_idx: s.idx, prompt });
+  } finally { marcarGerando(pr.id, false); }
   const [w, hh] = r.size.split("x").map(Number);
   const { data: fresh } = await supabase.from("productions").select("scenes").eq("id", pr.id).single();
   const cur = fresh.scenes.find((x) => x.idx === s.idx) || s;
@@ -85,7 +94,8 @@ export function escolhaBox(env, { onChange } = {}) {
     if (!error) { pr.publish = publish; onChange?.(); }
   };
   mSel.addEventListener("change", save); qSel.addEventListener("change", save);
-  return h("div", { class: "nf-filters small" }, "Imagem por API (OpenAI): modelo ", mSel, " · qualidade ", qSel, " ", st);
+  return h("div", { class: "nf-filters small" }, "Imagem por API (OpenAI): modelo ", mSel, " · qualidade ", qSel, " ", st,
+    h("span", { class: "muted" }, " · preços por imagem são estimativa até a primeira medição"));
 }
 
 /** Botão por cena "Gerar com OpenAI (~US$ x)". Só com o interruptor ligado. */
@@ -96,7 +106,7 @@ export function gerarBox(env, s, { approved, saveScenes, status }) {
   const b = h("button", { class: "btn-ghost bd-copy", type: "button", disabled: !!motivo, title: motivo || "" }, "Gerar com OpenAI (estimando…)");
   const msg = h("span", { class: `small ${motivo ? "text-warn" : "muted"}` }, motivo ? ` ${motivo}` : "");
   let est = null;
-  if (!motivo) estimar(pr, 1).then((r) => { est = r.por_imagem; b.textContent = `Gerar com OpenAI (${r.por_token ? "~" : ""}${fmt(est)})`; })
+  if (!motivo) estimar(pr, 1).then((r) => { est = r.por_imagem; b.textContent = `Gerar com OpenAI (estimativa ~${fmt(est)})`; })
     .catch((e) => { b.disabled = true; b.textContent = "Gerar com OpenAI"; msg.className = "small text-bad"; msg.textContent = ` ${e.message}`; });
   else b.textContent = "Gerar com OpenAI";
   b.addEventListener("click", async () => {
@@ -107,7 +117,7 @@ export function gerarBox(env, s, { approved, saveScenes, status }) {
       await confirmCost({ label: `Imagem · cena ${s.idx + 1} (${e.model}, ${QUALIDADES.find(([v]) => v === e.quality)?.[1] || e.quality})`, category: "imagem", estimateUsd: est, always: true });
       msg.className = "small muted"; msg.textContent = " gerando… (até ~1 min)";
       const r = await gerarUma(env, s, saveScenes);
-      msg.className = "small text-ok"; msg.textContent = ` pronta (${fmt(r.cost_usd)}) · aguardando checagem`;
+      msg.className = "small text-ok"; msg.textContent = ` pronta (${r.custo_medido ? "custo medido" : "custo estimado"} ${fmt(r.cost_usd)}) · aguardando checagem`;
       env.reload();
     } catch (e) { msg.className = "small text-bad"; msg.textContent = ` ${e.message}`; b.disabled = false; }
   });

@@ -6,11 +6,14 @@ export interface ImageProvider {
   id: string;                    // igual a api_prices.provider
   secret: string;                // nome da chave em Supabase Secrets
   promptMax: number;             // limite usado (sem limite oficial publicado: ver CLAUDE.md)
-  models: Record<string, { qualities: string[]; sizes: Record<string, string>; perImage: boolean }>;
+  // est: estimativa por imagem (US$) por qualidade, usada ANTES de gerar; o custo registrado é sempre pelos tokens medidos
+  models: Record<string, { qualities: string[]; sizes: Record<string, string>; est: Record<string, number>; estFonte: string }>;
   gerar(key: string, p: GerarIn): Promise<Gerada>;
 }
 
-const OPENAI_SIZES = { "16:9": "1536x1024", "9:16": "1024x1536", "1:1": "1024x1024" };
+// 16:9 e 9:16 de verdade (lados múltiplos de 16, entre 655.360 e 8.294.400 pixels; aceitos pelos dois modelos segundo
+// https://developers.openai.com/api/docs/api-reference/images/create, conferido em 21/12/2026).
+const OPENAI_SIZES = { "16:9": "1536x864", "9:16": "864x1536" };
 
 // OpenAI Images API (https://developers.openai.com/api/docs/guides/image-generation). Uma imagem por chamada.
 const OPENAI: ImageProvider = {
@@ -18,8 +21,12 @@ const OPENAI: ImageProvider = {
   secret: "OPENAI_API_KEY",
   promptMax: 32000,
   models: {
-    "gpt-image-2": { qualities: ["low", "medium", "high"], sizes: OPENAI_SIZES, perImage: true },
-    "gpt-image-2.6-flare": { qualities: ["low", "medium", "high"], sizes: OPENAI_SIZES, perImage: false },
+    // padrão: o gpt-image-2 é descontinuado (desligamento em 10/02/2027)
+    "gpt-image-2.6-flare": { qualities: ["low", "medium", "high"], sizes: OPENAI_SIZES,
+      est: { low: 0.025, medium: 0.053, high: 0.2145 }, estFonte: "estimativa (ainda não medida)" },
+    // descontinuado; estimativa = preço publicado em 1536×1024 (teto conhecido; 1536×864 não tem preço publicado)
+    "gpt-image-2": { qualities: ["low", "medium", "high"], sizes: OPENAI_SIZES,
+      est: { low: 0.005, medium: 0.041, high: 0.165 }, estFonte: "estimativa pelo preço publicado em 1536×1024" },
   },
   async gerar(key, p) {
     const r = await fetch("https://api.openai.com/v1/images/generations", {

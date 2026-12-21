@@ -3,7 +3,8 @@
 // - Sem chave: "OpenAI não configurado: falta a chave", sem chamada externa. Desligado (imagem_ia.openai.ativo ≠ true): recusa.
 // - O prompt é EXATAMENTE o "prompt completo da IMAGEM" da cena (o portal envia o mesmo texto do botão Copiar); nada é
 //   reescrito nem cortado. Acima do limite: recusa com o motivo.
-// - Custo: gpt-image-2 por imagem (api_prices); 2.6-flare estimado pelo gpt-image-2 + margem e cobrado pelos tokens reais.
+// - Padrão gpt-image-2.6-flare. Estimativa por imagem fixa por modelo/qualidade (providers.ts, marcada "estimativa");
+//   o custo REGISTRADO é sempre pelos tokens medidos que a API devolve × preços do api_prices.
 // - wallet_check('imagem'); falha não é cobrada nem retentada. Imagem no Storage "producoes"; custo em ai_usage.
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.119.2";
 import { PROVIDERS } from "./providers.ts";
@@ -16,7 +17,7 @@ const cors = (origin: string | null) => ({
   "Vary": "Origin",
 });
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
-const MARGEM_TOKENS = 1.3;   // estimativa dos modelos cobrados por token = preço do gpt-image-2 × 1,3
+const PADRAO = "gpt-image-2.6-flare";
 const NOME = { openai: "OpenAI" } as Record<string, string>;
 
 async function setting(admin: SupabaseClient, userId: string, key: string) {
@@ -33,14 +34,11 @@ async function price(admin: SupabaseClient, uid: string, provider: string, model
 }
 
 /** Estimativa por imagem (sem chamada externa). */
-async function estimar(admin: SupabaseClient, uid: string, provider: string, model: string, quality: string, size: string) {
-  const P = PROVIDERS[provider];
-  const m = P?.models[model];
+function estimar(provider: string, model: string, quality: string) {
+  const m = PROVIDERS[provider]?.models[model];
   if (!m) throw new HttpError(400, "modelo não disponível neste provedor");
-  if (!m.qualities.includes(quality)) throw new HttpError(400, `qualidade ${quality} não disponível`);
-  const base = await price(admin, uid, provider, "gpt-image-2", "imagem", `${quality} ${size}`);
-  if (base == null) throw new HttpError(400, "sem preço cadastrado para esta qualidade e tamanho: chamada bloqueada");
-  return m.perImage ? base : Math.round(base * MARGEM_TOKENS * 10000) / 10000;
+  if (!m.qualities.includes(quality) || m.est[quality] == null) throw new HttpError(400, `qualidade ${quality} não disponível`);
+  return m.est[quality];
 }
 
 Deno.serve(async (req) => {
@@ -67,10 +65,10 @@ Deno.serve(async (req) => {
 
     if (body.action === "status") {
       return reply(200, { provider, chave: !!keyOf(provider), ativo, prompt_max: P.promptMax,
-        modelos: Object.fromEntries(Object.entries(P.models).map(([k, v]) => [k, { qualidades: v.qualities, por_imagem: v.perImage }])) });
+        padrao: PADRAO, modelos: Object.fromEntries(Object.entries(P.models).map(([k, v]) => [k, { qualidades: v.qualities, estimativa: v.est, fonte: v.estFonte }])) });
     }
 
-    const model = typeof body.model === "string" ? body.model : "gpt-image-2";
+    const model = typeof body.model === "string" ? body.model : PADRAO;
     const quality = typeof body.quality === "string" ? body.quality : "medium";
     const aspect = body.aspect === "9:16" ? "9:16" : "16:9";
     const size = P.models[model]?.sizes[aspect];
@@ -78,8 +76,8 @@ Deno.serve(async (req) => {
 
     if (body.action === "estimar") {
       const n = Math.max(1, Math.min(500, Math.round(Number(body.n) || 1)));
-      const por = await estimar(admin, user.id, provider, model, quality, size);
-      return reply(200, { por_imagem: por, total: Math.round(por * n * 10000) / 10000, n, size, por_token: !P.models[model].perImage });
+      const por = estimar(provider, model, quality);
+      return reply(200, { por_imagem: por, total: Math.round(por * n * 10000) / 10000, n, size, estimativa: true, fonte: P.models[model].estFonte });
     }
 
     if (body.action === "gerar") {
@@ -90,10 +88,11 @@ Deno.serve(async (req) => {
       const prompt = typeof body.prompt === "string" ? body.prompt : "";
       if (!prompt.trim()) throw new HttpError(400, "prompt da imagem vazio: detalhe a cena primeiro");
       if (prompt.length > P.promptMax) throw new HttpError(400, `prompt com ${prompt.length} caracteres passa do limite de ${P.promptMax} (não é cortado sozinho)`);
-      const { data: pr } = await userDb.from("productions").select("id,channel_id,scenes").eq("id", pid).maybeSingle();
+      const { data: pr } = await userDb.from("productions").select("id,channel_id,scenes,deleted_at").eq("id", pid).maybeSingle();
       if (!pr || !((pr.scenes ?? [])[idx])) throw new HttpError(404, "cena não encontrada");
+      if (pr.deleted_at) throw new HttpError(409, "produção na Lixeira: restaure antes de gerar");
 
-      const est = await estimar(admin, user.id, provider, model, quality, size);
+      const est = estimar(provider, model, quality);
       const { data: chk, error: chkErr } = await userDb.rpc("wallet_check", { cat: "imagem", estimate_usd: est });
       if (chkErr) throw new HttpError(500, chkErr.message);
       if (!chk?.ok) throw new HttpError(429, `Bloqueado pela Carteira: ${chk?.reason ?? "teto"}`);
@@ -106,22 +105,33 @@ Deno.serve(async (req) => {
           error: String((e as Error).message ?? e).slice(0, 500), production_id: pid, channel_id: pr.channel_id ?? null });
         throw new HttpError(502, String((e as Error).message ?? e).slice(0, 300));
       }
-      // custo real: por imagem (gpt-image-2) ou pelos tokens devolvidos (2.6-flare)
-      let custo = est;
-      if (!P.models[model].perImage && g.usage) {
+      // custo REAL pelos tokens medidos (os dois modelos devolvem usage); sem usage, fica a estimativa e isso é anotado
+      let custo = est, medido = false;
+      if (g.usage) {
         const pOut = await price(admin, user.id, provider, model, "mtok_out", "imagem");
         const pTxt = await price(admin, user.id, provider, model, "mtok_in", "texto");
         const pImg = await price(admin, user.id, provider, model, "mtok_in", "imagem");
-        if (pOut != null && pTxt != null) custo = Math.round(((g.usage.output_image * pOut) + (g.usage.input_text * pTxt) + (g.usage.input_image * (pImg ?? 0))) / 1e6 * 1e6) / 1e6;
+        if (pOut != null && pTxt != null) {
+          custo = Math.round(((g.usage.output_image * pOut) + (g.usage.input_text * pTxt) + (g.usage.input_image * (pImg ?? 0))) / 1e6 * 1e6) / 1e6;
+          medido = true;
+        }
       }
-      // o custo é registrado antes de guardar: a OpenAI já cobrou, mesmo que o Storage falhe
-      await admin.from("ai_usage").insert({ user_id: user.id, feature: "imagem_cena", model, provider, category: "imagem", unit: "imagem",
+      // o custo é registrado antes de guardar: a OpenAI já cobrou. Se o insert falhar (ex.: a produção foi excluída
+      // durante a geração), grava de novo sem production_id: custo pago nunca some.
+      const row = { user_id: user.id, feature: "imagem_cena", model, provider, category: "imagem", unit: "imagem",
         quantity: 1, cost_usd: custo, status: "ok", production_id: pid, channel_id: pr.channel_id ?? null,
-        input_tokens: g.usage ? g.usage.input_text + g.usage.input_image : 0, output_tokens: g.usage?.output_image ?? 0 });
+        input_tokens: g.usage ? g.usage.input_text + g.usage.input_image : 0, output_tokens: g.usage?.output_image ?? 0,
+        error: medido ? null : "custo estimado: a API não devolveu os tokens" };
+      const { error: insErr } = await admin.from("ai_usage").insert(row);
+      if (insErr) {
+        const { error: ins2 } = await admin.from("ai_usage").insert({ ...row, production_id: null, channel_id: null,
+          production_title: `produção #${pid} (excluída durante a geração)` });
+        if (ins2) console.error("ai_usage não gravou", insErr.message, ins2.message);
+      }
       const path = `${user.id}/${pid}/img_ia_${String(idx).padStart(2, "0")}_${Date.now()}.png`;
       const { error: upErr } = await admin.storage.from("producoes").upload(path, g.bytes, { contentType: g.mime, upsert: false });
       if (upErr) throw new HttpError(500, `imagem gerada, mas não consegui guardar: ${upErr.message}`);
-      return reply(200, { path, mime: g.mime, size, model, quality, provider, est_usd: est, cost_usd: custo });
+      return reply(200, { path, mime: g.mime, size, model, quality, provider, est_usd: est, cost_usd: custo, custo_medido: medido, usage: g.usage });
     }
 
     throw new HttpError(400, "ação inválida");
