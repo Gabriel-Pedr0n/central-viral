@@ -1,154 +1,214 @@
 -- 0040: Lixeira para outros itens (aditiva). Nada é apagado por esta migration.
--- Tipos: ficha (dna_sheets), ideia (saved_ideas), formula (formulas suas), biblia (visual_bibles), livro (knowledge_books),
+-- Tipos: ficha (dna_sheets), ideia (saved_ideas), formula (formulas suas), biblia (visual_bibles),
 --        resultado (ai_results de Caçar Tema/Dobra), fila (post_queue não postado), desmonte (breakdowns).
--- Nunca excluíveis: ai_usage (Carteira), api_prices, settings, backup_runs, oracle_scores (histórico), topics.
--- Regras: mover para a Lixeira e excluir definitivamente passam pelas MESMAS travas (item em uso fica bloqueado com o motivo).
+-- Nunca excluíveis: ai_usage (Carteira), api_prices, settings, backup_runs, oracle_scores, topics/video_topics.
+-- Mover para a Lixeira e excluir definitivamente passam pelas MESMAS travas (item em uso fica bloqueado, com o motivo).
+-- Item na Lixeira não pode ser usado: gatilhos recusam ligá-lo a produção/canal e recusam alterá-lo (só restaurar).
 -- O custo já pago continua em ai_usage (ai_results → ai_usage.result_id vira null; o valor fica).
 
-alter table public.dna_sheets      add column if not exists deleted_at timestamptz;
-alter table public.saved_ideas     add column if not exists deleted_at timestamptz;
-alter table public.formulas        add column if not exists deleted_at timestamptz;
-alter table public.visual_bibles   add column if not exists deleted_at timestamptz;
-alter table public.knowledge_books add column if not exists deleted_at timestamptz;
-alter table public.ai_results      add column if not exists deleted_at timestamptz;
-alter table public.post_queue      add column if not exists deleted_at timestamptz;
-alter table public.breakdowns      add column if not exists deleted_at timestamptz;
+alter table public.dna_sheets    add column if not exists deleted_at timestamptz;
+alter table public.saved_ideas   add column if not exists deleted_at timestamptz;
+alter table public.formulas      add column if not exists deleted_at timestamptz;
+alter table public.visual_bibles add column if not exists deleted_at timestamptz;
+alter table public.ai_results    add column if not exists deleted_at timestamptz;
+alter table public.post_queue    add column if not exists deleted_at timestamptz;
+alter table public.post_queue    add column if not exists status_antes_lixeira text;
+alter table public.breakdowns    add column if not exists deleted_at timestamptz;
 
--- Motivo para NÃO mexer no item (null = pode). Lê com os direitos de quem chama (RLS) e confere o dono.
+-- tabela de cada tipo (só estes 7)
+create or replace function public.item_tabela(p_tipo text)
+returns text language sql immutable set search_path = public as $$
+  select case p_tipo when 'ficha' then 'dna_sheets' when 'ideia' then 'saved_ideas' when 'formula' then 'formulas'
+    when 'biblia' then 'visual_bibles' when 'resultado' then 'ai_results' when 'fila' then 'post_queue'
+    when 'desmonte' then 'breakdowns' end
+$$;
+
+-- o item existe e é de quem chama?
+create or replace function public.item_dono(p_tipo text, p_id bigint)
+returns boolean language plpgsql stable security definer set search_path = public as $$
+declare t text := public.item_tabela(p_tipo); ok boolean;
+begin
+  if t is null or auth.uid() is null then return false; end if;
+  execute format('select exists (select 1 from public.%I where id = $1 and user_id = $2)', t) into ok using p_id, auth.uid();
+  return ok;
+end $$;
+
+-- Motivo para NÃO mexer no item (null = pode).
 create or replace function public.item_bloqueio(p_tipo text, p_id bigint)
 returns text language plpgsql stable security definer set search_path = public as $$
 declare uid uuid := auth.uid(); n int; r record;
 begin
   if uid is null then return 'faça login'; end if;
+  if public.item_tabela(p_tipo) is null then return 'tipo inválido'; end if;
+  if not public.item_dono(p_tipo, p_id) then return 'item não encontrado'; end if;
   if p_tipo = 'ficha' then
-    select id, user_id, status, updated_at into r from dna_sheets where id = p_id;
-    if r.id is null or r.user_id <> uid then return 'item não encontrado'; end if;
+    select status, updated_at into r from dna_sheets where id = p_id;
     select count(*) into n from productions where dna_sheet_id = p_id and user_id = uid;
     if n > 0 then return format('usada por %s produção(ões), inclusive na Lixeira: a transcrição de referência serve ao medidor de originalidade', n); end if;
     select count(*) into n from my_channels where dna_sheet_id = p_id and user_id = uid;
     if n > 0 then return format('é o Plano de canal de %s canal(is) em Meus Canais', n); end if;
     if r.status = 'processando' and r.updated_at > now() - interval '2 hours' then return 'análise em andamento'; end if;
   elsif p_tipo = 'ideia' then
-    select id, user_id into r from saved_ideas where id = p_id;
-    if r.id is null or r.user_id <> uid then return 'item não encontrado'; end if;
     select count(*) into n from productions where idea_id = p_id and user_id = uid;
     if n > 0 then return format('usada por %s produção(ões), inclusive na Lixeira', n); end if;
   elsif p_tipo = 'formula' then
-    select id, user_id into r from formulas where id = p_id;
-    if r.id is null or r.user_id is distinct from uid then return 'só fórmulas suas podem ser excluídas (as de exemplo não)'; end if;
+    -- as fórmulas de exemplo não têm user_id: item_dono já devolveu "item não encontrado"
     select count(*) into n from productions where formula_id = p_id and user_id = uid;
     if n > 0 then return format('usada por %s produção(ões), inclusive na Lixeira', n); end if;
     select count(*) into n from my_channels where default_formula_id = p_id and user_id = uid;
     if n > 0 then return format('é a fórmula padrão de %s canal(is)', n); end if;
   elsif p_tipo = 'biblia' then
-    select id, user_id, production_id into r from visual_bibles where id = p_id;
-    if r.id is null or r.user_id <> uid then return 'item não encontrado'; end if;
+    select production_id into r from visual_bibles where id = p_id;
     if r.production_id is not null then return 'pertence a uma produção: sai junto quando a produção for excluída'; end if;
     select count(*) into n from productions where visual_bible_id = p_id and user_id = uid;
     if n > 0 then return format('usada por %s produção(ões), inclusive na Lixeira', n); end if;
     select count(*) into n from my_channels where visual_bible_id = p_id and user_id = uid;
     if n > 0 then return format('é a Bíblia padrão de %s canal(is)', n); end if;
-  elsif p_tipo = 'livro' then
-    select id, user_id, parts into r from knowledge_books where id = p_id;
-    if r.id is null or r.user_id <> uid then return 'item não encontrado'; end if;
-    if exists (select 1 from jsonb_array_elements(coalesce(r.parts, '[]'::jsonb)) x where x->>'status' like 'extraindo%') then
-      return 'extração em andamento'; end if;
   elsif p_tipo = 'resultado' then
-    select id, user_id, feature into r from ai_results where id = p_id;
-    if r.id is null or r.user_id <> uid then return 'item não encontrado'; end if;
+    select feature into r from ai_results where id = p_id;
     if r.feature not in ('cacar_tema', 'dobra_nicho') then return 'só o histórico de Caçar Tema e Dobra de Nicho pode ser excluído'; end if;
   elsif p_tipo = 'fila' then
-    select id, user_id, status into r from post_queue where id = p_id;
-    if r.id is null or r.user_id <> uid then return 'item não encontrado'; end if;
+    select status into r from post_queue where id = p_id;
     if r.status = 'postado' then return 'vídeo postado: os resultados do Mural ficam (use "Remover do acompanhamento")'; end if;
   elsif p_tipo = 'desmonte' then
-    select id, user_id, status, updated_at into r from breakdowns where id = p_id;
-    if r.id is null or r.user_id <> uid then return 'item não encontrado'; end if;
+    select status, updated_at into r from breakdowns where id = p_id;
     if r.status = 'processando' and r.updated_at > now() - interval '2 hours' then return 'análise em andamento'; end if;
-  else
-    return 'tipo inválido';
   end if;
   return null;
 end $$;
 
--- Mover para a Lixeira (p_lixeira = true) ou Restaurar (false). Recusa itens bloqueados, com o motivo.
+-- Mover para a Lixeira (p_lixeira = true) ou Restaurar (false). Itens bloqueados são recusados, com o motivo.
 create or replace function public.item_lixeira(p_tipo text, p_ids bigint[], p_lixeira boolean)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare i bigint; mot text; feitos bigint[] := '{}'; recusados jsonb := '[]'::jsonb; quando timestamptz := case when p_lixeira then now() end;
+declare i bigint; mot text; feitos bigint[] := '{}'; recusados jsonb := '[]'::jsonb; t text := public.item_tabela(p_tipo); r record;
 begin
+  if t is null then raise exception 'tipo inválido'; end if;
   foreach i in array coalesce(p_ids, '{}') loop
-    mot := public.item_bloqueio(p_tipo, i);
-    if p_lixeira and mot is not null then recusados := recusados || jsonb_build_object('id', i, 'motivo', mot); continue; end if;
-    if not p_lixeira and mot in ('item não encontrado', 'tipo inválido', 'faça login') then recusados := recusados || jsonb_build_object('id', i, 'motivo', mot); continue; end if;
-    case p_tipo
-      when 'ficha'     then update dna_sheets      set deleted_at = quando where id = i and user_id = auth.uid();
-      when 'ideia'     then update saved_ideas     set deleted_at = quando where id = i and user_id = auth.uid();
-      when 'formula'   then update formulas        set deleted_at = quando where id = i and user_id = auth.uid();
-      when 'biblia'    then update visual_bibles   set deleted_at = quando where id = i and user_id = auth.uid();
-      when 'livro'     then update knowledge_books set deleted_at = quando, enabled = case when p_lixeira then false else enabled end where id = i and user_id = auth.uid();
-      when 'resultado' then update ai_results      set deleted_at = quando where id = i and user_id = auth.uid();
-      when 'fila'      then update post_queue      set deleted_at = quando where id = i and user_id = auth.uid();
-      when 'desmonte'  then update breakdowns      set deleted_at = quando where id = i and user_id = auth.uid();
-    end case;
+    if not public.item_dono(p_tipo, i) then recusados := recusados || jsonb_build_object('id', i, 'motivo', 'item não encontrado'); continue; end if;
+    if p_lixeira then
+      mot := public.item_bloqueio(p_tipo, i);
+      if mot is not null then recusados := recusados || jsonb_build_object('id', i, 'motivo', mot); continue; end if;
+      if p_tipo = 'fila' then
+        -- na Lixeira a entrada vira "cancelado" (libera a produção para outra entrada); o status anterior fica guardado
+        update post_queue set status_antes_lixeira = status, status = 'cancelado', deleted_at = now() where id = i and user_id = auth.uid();
+      else
+        execute format('update public.%I set deleted_at = now() where id = $1 and user_id = $2', t) using i, auth.uid();
+      end if;
+    else
+      if p_tipo = 'fila' then
+        select production_id, status_antes_lixeira into r from post_queue where id = i;
+        update post_queue set deleted_at = null,
+          status = case when r.status_antes_lixeira in ('pronto', 'agendado')
+                         and not exists (select 1 from post_queue q where q.production_id = r.production_id and q.status <> 'cancelado' and q.id <> i)
+                        then r.status_antes_lixeira else 'cancelado' end,
+          status_antes_lixeira = null
+        where id = i and user_id = auth.uid();
+      else
+        execute format('update public.%I set deleted_at = null where id = $1 and user_id = $2', t) using i, auth.uid();
+      end if;
+    end if;
     feitos := feitos || i;
   end loop;
   return jsonb_build_object('feitos', to_jsonb(feitos), 'recusados', recusados);
 end $$;
 
--- O que a exclusão definitiva apaga (só leitura).
+-- O que a exclusão definitiva apaga (só leitura). Para logo se o item não for de quem chama.
 create or replace function public.item_purge_preview(p_tipo text, p_id bigint)
 returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare mot text := public.item_bloqueio(p_tipo, p_id); arquivos jsonb := '[]'::jsonb; apaga jsonb; r record;
+declare arquivos jsonb := '[]'::jsonb; apaga jsonb; r record;
 begin
-  if p_tipo = 'livro' then
-    select file_sha256 as sha256 into r from knowledge_books where id = p_id and user_id = auth.uid();
-    apaga := jsonb_build_object('knowledge_books', 1, 'knowledge_principles', (select count(*) from knowledge_principles where book_id = p_id));
-    if r.sha256 is not null then arquivos := jsonb_build_array('engine/workspace/biblioteca/' || r.sha256 || '/'); end if;
-  elsif p_tipo = 'ficha' then
-    select video_id into r from dna_sheets where id = p_id and user_id = auth.uid();
+  if not public.item_dono(p_tipo, p_id) then return jsonb_build_object('bloqueio', 'item não encontrado'); end if;
+  if p_tipo = 'ficha' then
+    select video_id into r from dna_sheets where id = p_id;
     apaga := jsonb_build_object('dna_sheets', 1);
     -- a transcrição local só sai se nenhuma outra ficha usar o mesmo vídeo
     if r.video_id is not null and not exists (select 1 from dna_sheets where video_id = r.video_id and id <> p_id) then
       arquivos := jsonb_build_array('engine/workspace/dna/' || r.video_id || '.txt', 'engine/workspace/dna/' || r.video_id || '.pt.txt'); end if;
   elsif p_tipo = 'fila' then
     apaga := jsonb_build_object('post_queue', 1, 'post_snapshots', (select count(*) from post_snapshots where queue_id = p_id));
-  elsif p_tipo = 'resultado' then
-    apaga := jsonb_build_object('ai_results', 1);
+  elsif p_tipo = 'formula' then
+    apaga := jsonb_build_object('formulas', 1, 'formulas_derivadas_perdem_a_origem', (select count(*) from formulas where parent_formula_id = p_id));
   else
-    apaga := jsonb_build_object(p_tipo, 1);
+    apaga := jsonb_build_object(public.item_tabela(p_tipo), 1);
   end if;
-  return jsonb_build_object('bloqueio', mot, 'apaga', apaga, 'arquivos_no_motor', arquivos,
+  return jsonb_build_object('bloqueio', public.item_bloqueio(p_tipo, p_id), 'apaga', apaga, 'arquivos_no_motor', arquivos,
     'mantem', 'o custo já pago continua na Carteira (ai_usage)');
 end $$;
 
--- Exclusão definitiva: só pela Lixeira, só do dono, com as mesmas travas.
+-- Exclusão definitiva: só pela Lixeira, só do dono; trava a linha antes de conferir as travas.
 create or replace function public.item_purge(p_tipo text, p_id bigint)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare mot text := public.item_bloqueio(p_tipo, p_id); prev jsonb := public.item_purge_preview(p_tipo, p_id); na_lixeira boolean;
+declare t text := public.item_tabela(p_tipo); na_lixeira boolean; mot text; prev jsonb;
 begin
-  if mot is not null then raise exception '%', mot; end if;
-  execute format('select deleted_at is not null from public.%I where id = $1 and user_id = $2',
-    case p_tipo when 'ficha' then 'dna_sheets' when 'ideia' then 'saved_ideas' when 'formula' then 'formulas' when 'biblia' then 'visual_bibles'
-      when 'livro' then 'knowledge_books' when 'resultado' then 'ai_results' when 'fila' then 'post_queue' when 'desmonte' then 'breakdowns' end)
+  if t is null then raise exception 'tipo inválido'; end if;
+  execute format('select deleted_at is not null from public.%I where id = $1 and user_id = $2 for update', t)
     into na_lixeira using p_id, auth.uid();
-  if not coalesce(na_lixeira, false) then raise exception 'só dá para excluir definitivamente o que está na Lixeira'; end if;
-  case p_tipo
-    when 'ficha'     then delete from dna_sheets      where id = p_id and user_id = auth.uid();
-    when 'ideia'     then delete from saved_ideas     where id = p_id and user_id = auth.uid();
-    when 'formula'   then delete from formulas        where id = p_id and user_id = auth.uid();
-    when 'biblia'    then delete from visual_bibles   where id = p_id and user_id = auth.uid();
-    when 'livro'     then delete from knowledge_books where id = p_id and user_id = auth.uid();   -- princípios saem em cascata
-    when 'resultado' then delete from ai_results      where id = p_id and user_id = auth.uid();   -- ai_usage.result_id vira null; o custo fica
-    when 'fila'      then delete from post_queue      where id = p_id and user_id = auth.uid();   -- leituras saem em cascata
-    when 'desmonte'  then delete from breakdowns      where id = p_id and user_id = auth.uid();   -- formulas.breakdown_id vira null
-  end case;
+  if na_lixeira is null then raise exception 'item não encontrado'; end if;
+  if not na_lixeira then raise exception 'só dá para excluir definitivamente o que está na Lixeira'; end if;
+  mot := public.item_bloqueio(p_tipo, p_id);
+  if mot is not null then raise exception '%', mot; end if;
+  prev := public.item_purge_preview(p_tipo, p_id);
+  -- ficha: princípios/planos não dependem dela (bloqueio garante); resultado: ai_usage.result_id vira null (o custo fica);
+  -- fila: leituras saem em cascata; desmonte: formulas.breakdown_id vira null; formula: derivadas ficam, sem a origem
+  execute format('delete from public.%I where id = $1 and user_id = $2', t) using p_id, auth.uid();
   return prev || jsonb_build_object('excluido_em', now());
 end $$;
 
+-- Item na Lixeira não pode ser ligado a produção nem a canal.
+create or replace function public.lixeira_bloqueia_uso()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if tg_table_name = 'productions' then
+    if new.idea_id is distinct from coalesce(old.idea_id, -1) and exists (select 1 from saved_ideas where id = new.idea_id and deleted_at is not null) then raise exception 'a ideia está na Lixeira: restaure antes de usar'; end if;
+    if new.formula_id is distinct from coalesce(old.formula_id, -1) and exists (select 1 from formulas where id = new.formula_id and deleted_at is not null) then raise exception 'a fórmula está na Lixeira: restaure antes de usar'; end if;
+    if new.dna_sheet_id is distinct from coalesce(old.dna_sheet_id, -1) and exists (select 1 from dna_sheets where id = new.dna_sheet_id and deleted_at is not null) then raise exception 'a Ficha DNA está na Lixeira: restaure antes de usar'; end if;
+    if new.visual_bible_id is distinct from coalesce(old.visual_bible_id, -1) and exists (select 1 from visual_bibles where id = new.visual_bible_id and deleted_at is not null) then raise exception 'a Bíblia Visual está na Lixeira: restaure antes de usar'; end if;
+  else -- my_channels
+    if new.default_formula_id is distinct from coalesce(old.default_formula_id, -1) and exists (select 1 from formulas where id = new.default_formula_id and deleted_at is not null) then raise exception 'a fórmula está na Lixeira: restaure antes de usar'; end if;
+    if new.dna_sheet_id is distinct from coalesce(old.dna_sheet_id, -1) and exists (select 1 from dna_sheets where id = new.dna_sheet_id and deleted_at is not null) then raise exception 'a Ficha DNA está na Lixeira: restaure antes de usar'; end if;
+    if new.visual_bible_id is distinct from coalesce(old.visual_bible_id, -1) and exists (select 1 from visual_bibles where id = new.visual_bible_id and deleted_at is not null) then raise exception 'a Bíblia Visual está na Lixeira: restaure antes de usar'; end if;
+  end if;
+  return new;
+end $$;
+
+-- Item na Lixeira fica congelado: só dá para restaurar (ou excluir definitivamente pela função).
+create or replace function public.lixeira_congela()
+returns trigger language plpgsql set search_path = public as $$
+begin
+  if old.deleted_at is not null and new.deleted_at is not null then
+    raise exception 'item na Lixeira: restaure antes de alterar ou usar';
+  end if;
+  return new;
+end $$;
+
+do $$
+declare t text;
+begin
+  if not exists (select 1 from pg_trigger where tgname = 'productions_lixeira_uso') then
+    create trigger productions_lixeira_uso before insert or update of idea_id, formula_id, dna_sheet_id, visual_bible_id
+      on public.productions for each row execute function public.lixeira_bloqueia_uso();
+  end if;
+  if not exists (select 1 from pg_trigger where tgname = 'my_channels_lixeira_uso') then
+    create trigger my_channels_lixeira_uso before insert or update of default_formula_id, dna_sheet_id, visual_bible_id
+      on public.my_channels for each row execute function public.lixeira_bloqueia_uso();
+  end if;
+  foreach t in array array['dna_sheets', 'saved_ideas', 'formulas', 'visual_bibles', 'ai_results', 'post_queue', 'breakdowns'] loop
+    if not exists (select 1 from pg_trigger where tgname = t || '_lixeira_congela') then
+      execute format('create trigger %I before update on public.%I for each row execute function public.lixeira_congela()', t || '_lixeira_congela', t);
+    end if;
+  end loop;
+end $$;
+
+revoke all on function public.item_tabela(text) from public, anon;
+revoke all on function public.item_dono(text, bigint) from public, anon;
 revoke all on function public.item_bloqueio(text, bigint) from public, anon;
 revoke all on function public.item_lixeira(text, bigint[], boolean) from public, anon;
 revoke all on function public.item_purge_preview(text, bigint) from public, anon;
 revoke all on function public.item_purge(text, bigint) from public, anon;
+revoke all on function public.lixeira_bloqueia_uso() from public, anon, authenticated;
+revoke all on function public.lixeira_congela() from public, anon, authenticated;
+grant execute on function public.item_tabela(text) to authenticated;
+grant execute on function public.item_dono(text, bigint) to authenticated;
 grant execute on function public.item_bloqueio(text, bigint) to authenticated;
 grant execute on function public.item_lixeira(text, bigint[], boolean) to authenticated;
 grant execute on function public.item_purge_preview(text, bigint) to authenticated;
