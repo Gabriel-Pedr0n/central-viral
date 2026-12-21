@@ -658,13 +658,6 @@ a.vv-title:hover { color: var(--gold); }
 .pd-gate.text-warn { border-color: #e0b03c; }
 .fc-switch { display: block; margin: 6px 0; }
 
-/* Fase 5B.2: Biblioteca */
-.lib-table { width: 100%; border-collapse: collapse; margin: 8px 0; }
-.lib-table th, .lib-table td { border-bottom: 1px solid var(--line); padding: 6px; text-align: left; vertical-align: top; }
-.lib-list { list-style: none; padding: 0; display: grid; gap: 8px; }
-.lib-list li { border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
-.lib-list li.lib-ok { border-color: var(--ok); }
-@media (max-width: 640px) { .lib-table { display: block; overflow-x: auto; } }
 
 /* prompt completo único por cena (texto corrido, legível, para colar de uma vez) */
 .pd-prompts { flex: 1 1 100%; min-width: 0; }

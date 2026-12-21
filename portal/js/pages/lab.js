@@ -73,6 +73,25 @@ function metricsCard(mt) {
     h("div", { class: "ch-stats" }, items.map(([l, v]) => h("div", { class: "ch-stat" }, h("div", { class: "ch-stat-value" }, String(v)), h("div", { class: "ch-stat-label" }, l))))));
 }
 
+// Análise "processando" sem andar há mais de 30 min: o motor foi fechado no meio (a fila roda dentro dele).
+const PARADA_MIN = 30;
+const parada = (row) => row?.status === "processando" && row.updated_at && Date.now() - new Date(row.updated_at).getTime() > PARADA_MIN * 60000;
+function paradaBox(row, reload) {
+  if (!parada(row)) return "";
+  const horas = Math.round((Date.now() - new Date(row.updated_at).getTime()) / 36e5);
+  const b = h("button", { class: "btn-ghost bd-copy", type: "button" }, "Marcar como erro (sem custo)");
+  const m = h("span", { class: "small" });
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    const { error } = await supabase.from("dna_sheets").update({ status: "erro", step: null,
+      error: "interrompida: o motor foi fechado ou reiniciado no meio da análise. Refazer pede confirmação de custo." })
+      .eq("id", row.id).eq("status", "processando").select("id");
+    if (error) { m.className = "small text-bad"; m.textContent = ` ${error.message}`; b.disabled = false; } else reload();
+  });
+  return h("div", { class: "pd-gate small text-warn" },
+    `⚠ Análise parada há ${horas < 1 ? "menos de 1" : horas} h${row.step ? ` (no passo “${row.step}”)` : ""}: o motor provavelmente foi fechado no meio. Nada foi refeito nem cobrado. `, b, m);
+}
+
 function policy() {
   return h("div", { class: "card settings-card" },
     h("div", { class: "card-label" }, "Política de originalidade"),
@@ -99,7 +118,7 @@ async function renderVideo(main, video) {
   const url = `https://www.youtube.com/watch?v=${encodeURIComponent(video)}`;
   const m = msgBox();
   const gen = h("button", { class: "btn-gold btn-primary", type: "button" }, row?.status === "pronto" ? "Gerar a Ficha de novo" : `Gerar Ficha DNA (~${fmtUsd(EST.ficha)})`);
-  gen.disabled = row?.status === "processando";
+  gen.disabled = row?.status === "processando" && !parada(row);
   gen.addEventListener("click", async () => {
     gen.disabled = true;
     try {
@@ -122,9 +141,10 @@ async function renderVideo(main, video) {
         h("a", { class: "btn-ghost", href: url, target: "_blank", rel: "noopener noreferrer" }, "Abrir no YouTube"),
         ch && h("a", { class: "btn-ghost", href: `#/laboratorio-de-clonagem?canal=${encodeURIComponent(ch.id)}` }, "Clonar o canal")),
       row && h("div", { class: "small" }, `Ficha: ${row.status}`, row.step ? ` · ${row.step}…` : "",
-        row.error ? h("span", { class: "text-bad" }, ` · ${row.error}`) : "", ` · custo ${fmtUsd(Number(row.cost_usd))}`), m));
+        row.error ? h("span", { class: "text-bad" }, ` · ${row.error}`) : "", ` · custo ${fmtUsd(Number(row.cost_usd))}`),
+      paradaBox(row, () => renderVideo(main, video)), m));
 
-  if (row?.status === "processando") schedule(() => location.hash.includes(video) && renderVideo(main, video));
+  if (row?.status === "processando" && !parada(row)) schedule(() => location.hash.includes(video) && renderVideo(main, video));
   if (row?.status !== "pronto") { fill(main, head, policy()); return; }
 
   fill(main, head, metricsCard(row.metrics),
@@ -203,7 +223,7 @@ async function renderChannel(main, canal) {
   const url = `https://www.youtube.com/channel/${encodeURIComponent(canal)}`;
   const m = msgBox();
   const gen = h("button", { class: "btn-gold", type: "button" }, row?.status === "pronto" ? "Gerar o plano de novo" : `Gerar Plano de canal PT-BR (~${fmtUsd(EST.canal)})`);
-  gen.disabled = row?.status === "processando";
+  gen.disabled = row?.status === "processando" && !parada(row);
   gen.addEventListener("click", async () => {
     gen.disabled = true;
     try {
@@ -223,8 +243,9 @@ async function renderChannel(main, canal) {
         c.views_per_day != null && `${fmtCompact(c.views_per_day)} views/dia`].filter(Boolean).join(" · ")),
       h("div", { class: "bd-head-actions" }, gen, h("a", { class: "btn-ghost", href: url, target: "_blank", rel: "noopener noreferrer" }, "Abrir no YouTube")),
       row && h("div", { class: "small" }, `Plano: ${row.status}`, row.step ? ` · ${row.step}…` : "",
-        row.error ? h("span", { class: "text-bad" }, ` · ${row.error}`) : "", ` · custo ${fmtUsd(Number(row.cost_usd))}`), m));
-  if (row?.status === "processando") schedule(() => location.hash.includes(canal) && renderChannel(main, canal));
+        row.error ? h("span", { class: "text-bad" }, ` · ${row.error}`) : "", ` · custo ${fmtUsd(Number(row.cost_usd))}`),
+      paradaBox(row, () => renderChannel(main, canal)), m));
+  if (row?.status === "processando" && !parada(row)) schedule(() => location.hash.includes(canal) && renderChannel(main, canal));
   if (row?.status !== "pronto") { fill(main, head, policy()); return; }
   const p = row.sheet;
   const comp = row.metrics?.concorrencia_pt || {};
@@ -257,7 +278,7 @@ export async function renderLab(main, ctx) {
   fill(main, h("div", { class: "nf-empty muted" }, "Carregando…"));
   if (video && VIDEO_ID.test(video)) return renderVideo(main, video);
   if (canal && CHANNEL_ID.test(canal)) return renderChannel(main, canal);
-  const { data: rows } = await supabase.from("dna_sheets").select("id,kind,video_id,channel_id,title,status,cost_usd,created_at")
+  const { data: rows } = await supabase.from("dna_sheets").select("id,kind,video_id,channel_id,title,status,cost_usd,created_at,updated_at")
     .order("created_at", { ascending: false }).limit(30);
   fill(main,
     h("div", { class: "card soon" },
@@ -267,6 +288,6 @@ export async function renderLab(main, ctx) {
       h("ul", { class: "ai-list small" }, rows.map((r) => h("li", {},
         h("a", { class: "link-gold", href: `#/laboratorio-de-clonagem?${r.kind === "video" ? `video=${r.video_id}` : `canal=${r.channel_id}`}` },
           `${r.kind === "video" ? "Ficha DNA" : "Plano de canal"}: ${r.title || r.video_id || r.channel_id}`),
-        ` · ${r.status} · ${fmtUsd(Number(r.cost_usd))} · ${timeAgo(r.created_at)}`)))) : null,
+        ` · ${parada(r) ? "parada (o motor foi fechado no meio)" : r.status} · ${fmtUsd(Number(r.cost_usd))} · ${timeAgo(r.created_at)}`)))) : null,
     policy());
 }

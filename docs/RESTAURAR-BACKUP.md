@@ -4,7 +4,7 @@ O backup roda no GitHub Actions (`.github/workflows/backup.yml`). Cada execuçã
 
 | Arquivo (artefato) | O que tem | Guardado por |
 |---|---|---|
-| `backup-essencial-AAAA-MM-DD` | seus dados (produções, canais, Fila, Oráculo, Carteira, Biblioteca, Bíblias, fórmulas, fichas DNA, especialistas, ideias, cache de IA, settings) + `usuarios.csv` (só id, e-mail e data, sem senha) + `contagens.json` (só números) | 90 dias |
+| `backup-essencial-AAAA-MM-DD` | seus dados (produções, canais, Fila, Oráculo, Carteira, Bíblias, fórmulas, fichas DNA, especialistas, ideias, cache de IA, settings) + `usuarios.csv` (só id, e-mail e data, sem senha) + `contagens.json` (só números) | 90 dias |
 | `backup-completo-AAAA-MM-DD` | todo o esquema `public`, inclusive os dados da coleta (vídeos, canais, leituras) | 30 dias |
 
 Os arquivos saem **criptografados com age** para duas chaves públicas (`backup/recipients.txt`): a sua (a privada fica só com você, fora do GitHub) e a chave do teste (a privada fica no Secret `AGE_TEST_KEY`, só para o teste de restauração de domingo). Nada fica aberto: os arquivos sem criptografia são apagados (`shred`) antes do envio. Não entram: arquivos do Storage (imagens, áudios, vídeos) e chaves.

@@ -31,10 +31,10 @@ env:
     productions production_facts production_people production_sources my_channels formulas breakdowns dna_sheets
     visual_bibles saved_ideas channel_favorites expert_reviews jobs post_queue post_snapshots topics video_topics
     oracle_scores oracle_opportunities oracle_predictions api_prices ai_usage ai_results settings rpm_estimates
-    knowledge_books knowledge_principles profiles video_jobs
+    profiles video_jobs
   CONTAGEM: >-
     productions my_channels post_queue post_snapshots topics video_topics oracle_scores api_prices ai_usage settings
-    knowledge_books knowledge_principles visual_bibles formulas expert_reviews videos channels
+    visual_bibles formulas expert_reviews videos channels
 
 jobs:
   backup:

@@ -15,7 +15,6 @@ import { renderBreakdown } from "./pages/breakdown.js";
 import { renderFormulas } from "./pages/formulas.js";
 import { renderProduction } from "./pages/production.js";
 import { renderWallet } from "./pages/wallet.js";
-import { renderLibrary } from "./pages/library.js";
 import { renderQueue, renderMural } from "./pages/queue.js";
 import { renderChannels } from "./pages/channels.js";
 import { renderPublish } from "./pages/publish.js";
@@ -33,7 +32,6 @@ const PAGES = {
   "formulas": renderFormulas,
   "producao": renderProduction,
   "carteira": renderWallet,
-  "biblioteca": renderLibrary,
   "fila-de-postagem": renderQueue,
   "mural-de-resultados": renderMural,
   "meus-canais": renderChannels,

@@ -8,7 +8,7 @@ import { engineOnline, engineRequest } from "../engine.js";
 // nada roda sozinho, tudo passa pela Carteira e você confirma. (`toggle` = chave em settings; sem toggle = sempre ligado)
 const PROVIDERS = [
   { id: "anthropic", name: "Anthropic (Claude)", cats: ["texto"], where: "Supabase Secrets: ANTHROPIC_API_KEY",
-    faz: "Texto da Central: roteiros, especialistas, Checador, Biblioteca e Oráculo (Haiku para classificar títulos)." },
+    faz: "Texto da Central: roteiros, especialistas, Checador e Oráculo (Haiku para classificar títulos)." },
   { id: "google", name: "Google Gemini (imagem)", cats: ["imagem", "video", "texto"], where: "Supabase Secrets: GEMINI_API_KEY", toggle: "imagem_ia.google.ativo",
     faz: "Gerar a imagem da cena pela API com o prompt de imagem (EN) da cena. Hoje: sem botões ainda; o padrão é você gerar no Gemini e anexar." },
   { id: "openai", name: "OpenAI (imagem, padrão gpt-image-2.6-flare)", cats: ["imagem"], where: "Supabase Secrets: OPENAI_API_KEY", toggle: "imagem_ia.openai.ativo",
